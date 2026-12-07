@@ -4,11 +4,13 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'app/**'
-      - 'build.gradle'
-      - 'settings.gradle'
-      - 'gradle/**'
-      - 'gradlew'
+      - '**/*.java'
+      - '**/*.kt'
+      - '**/*.gradle'
+      - '**/*.gradle.kts'
+      - '**/gradle/**'
+      - '**/gradlew'
+      - '**/AndroidManifest.xml'
       - '.github/workflows/build.yml'
 
 jobs:
@@ -28,30 +30,60 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Configure preinstalled Android SDK
+      - name: Find Android Gradle project
         shell: bash
         run: |
           set -euo pipefail
-          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
-          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+          echo 'Repository files:'
+          ls -la
+          ROOT=''
+          for dir in . project; do
+            if [[ -f "$dir/settings.gradle" || -f "$dir/settings.gradle.kts" ]]; then
+              ROOT="$dir"
+              break
+            fi
+          done
+          if [[ -z "$ROOT" ]]; then
+            ROOT="$(find . -maxdepth 5 -type f \( -name settings.gradle -o -name settings.gradle.kts \) -not -path '*/.gradle/*' -print -quit | xargs -r dirname)"
+          fi
+          if [[ -z "$ROOT" ]]; then
+            echo 'ERROR: No settings.gradle(.kts) found. Upload the Android source project, including Gradle files.' >&2
+            exit 1
+          fi
+          echo "PROJECT_DIR=$ROOT" >> "$GITHUB_ENV"
+          echo "Gradle project root: $ROOT"
+          ls -la "$ROOT"
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          test -d "$SDK" || { echo "Android SDK directory not found: $SDK"; exit 1; }
+          test -d "$SDK" || { echo "Android SDK not found: $SDK"; exit 1; }
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           "$SDK/cmdline-tools/latest/bin/sdkmanager" --version
-      - name: Install required Android SDK packages
+      - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0'
       - name: Build debug APK
-        run: gradle --no-daemon --stacktrace assembleDebug
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          if [[ -f gradlew ]]; then
+            chmod +x gradlew
+            ./gradlew --no-daemon --stacktrace assembleDebug
+          else
+            gradle --no-daemon --stacktrace assembleDebug
+          fi
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: CryptoScalperPro_V07_APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
