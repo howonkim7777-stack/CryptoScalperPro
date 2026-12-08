@@ -1,0 +1,25 @@
+SCALPER / PRO V0.7 RED — 스마트폰 GitHub 업로드 안내
+
+중요: GitHub는 ZIP 압축파일 자체를 Android 프로젝트로 인식하지 않습니다.
+압축을 풀고 내부 파일과 폴더를 저장소 루트에 업로드해야 합니다.
+
+1. 스마트폰의 내 파일 앱에서 이 ZIP을 압축 해제합니다.
+2. github.com/howonkim7777-stack/CryptoScalperPro 접속 > Code > Add file > Upload files.
+3. ZIP 안의 .github, app 폴더 및 build.gradle, settings.gradle, gradle.properties, README.md 등을
+   폴더 구조 그대로 업로드합니다. 스마트폰 웹 브라우저는 폴더 업로드를 지원하지 않을 수 있습니다.
+   이 경우 PC 브라우저로 업로드하거나 GitHub 웹에서 경로별로 파일을 만들어야 합니다.
+4. GitHub 저장소에 다음 경로가 존재해야 합니다.
+   .github/workflows/build.yml
+   app/build.gradle
+   app/src/main/AndroidManifest.xml
+   app/src/main/java/com/scalper/pro/MainActivity.java
+   build.gradle
+   settings.gradle
+5. 기존 루트의 AndroidManifest.xml, MainActivity.java, 잘못된 build.gradle 및 오래된 workflow는
+   빌드 충돌을 일으킬 수 있으므로 정리합니다. 특히 루트 build.gradle은 새 파일로 교체합니다.
+6. GitHub > Actions > Build CryptoScalper V0.7 RED APK > Run workflow.
+7. 초록색 Success 확인 > Artifacts > CryptoScalperPro_V0.7_RED_APK 다운로드.
+8. ZIP을 풀어 app-debug.apk를 안드로이드에 설치합니다.
+
+주의: 이 소스는 아직 APK 컴파일·실기기 테스트가 완료되지 않았습니다.
+모의거래만 지원하며 실제 바이낸스 주문을 보내지 않습니다.

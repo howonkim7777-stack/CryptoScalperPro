@@ -22,3 +22,12 @@ Android Java project (paper trading only). No real orders, no API key, no live e
 - Simulated limit fill checks are simplified and may use price action that predates order placement; not a faithful exchange matching engine.
 - No guaranteed win rate. Test signals and risk assumptions before relying on results.
 - Current chart is a lightweight native plot; it is not Binance's TradingView chart.
+
+
+## Packaging / build status (2026-12-08)
+- Project folders restored and GitHub Actions workflow included.
+- This archive contains source code, **not a built APK**.
+- Compilation and device testing have not been verified.
+- GitHub repository write access via ChatGPT currently returns HTTP 403; upload manually.
+- Scanner performs sequential HTTP requests, so updates may take longer than 60 seconds.
+- Order fill simulation and candle timing are approximations; paper PnL must not be treated as live-executable performance.
