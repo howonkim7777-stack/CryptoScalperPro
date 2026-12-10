@@ -49,9 +49,13 @@ jobs:
           test -f app/src/main/AndroidManifest.xml
           test -f app/src/main/java/com/scalper/pro/MainActivity.java
 
+     
       - name: Install Android platform
+        shell: bash
         run: |
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-35' \
+            'build-tools;35.0.0'
 
       - name: Assemble debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
