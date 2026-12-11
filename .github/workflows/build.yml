@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
 
     steps:
       - name: Checkout
@@ -52,6 +53,7 @@ jobs:
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
 
       - name: Upload APK
+        id: upload-apk
         uses: actions/upload-artifact@v4
         with:
           name: CryptoScalperPro_V0.7_RED_APK
@@ -59,10 +61,27 @@ jobs:
           if-no-files-found: error
 
       - name: Download uploaded APK
-        uses: actions/download-artifact@v4
-        with:
-          name: CryptoScalperPro_V0.7_RED_APK
-          path: ${{ runner.temp }}/apk-artifact
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ steps.upload-apk.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload-apk.outputs.artifact-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          [[ "$ARTIFACT_DIGEST" =~ ^[[:xdigit:]]{64}$ ]]
+          archive="$RUNNER_TEMP/uploaded-apk.zip"
+
+          # Address the exact upload and allow time for it to become readable.
+          curl --fail --silent --show-error --location \
+            --retry 5 --retry-all-errors --retry-delay 3 --max-time 30 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            --output "$archive" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip"
+
+          printf '%s  %s\n' "$ARTIFACT_DIGEST" "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/apk-artifact"
+          unzip -p "$archive" app-debug.apk > "$RUNNER_TEMP/apk-artifact/app-debug.apk"
 
       - name: Check downloaded APK
         run: cmp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk-artifact/app-debug.apk"
