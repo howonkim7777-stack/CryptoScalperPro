@@ -58,3 +58,12 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      - name: Download uploaded APK
+        uses: actions/download-artifact@v4
+        with:
+          name: CryptoScalperPro_V0.7_RED_APK
+          path: ${{ runner.temp }}/apk-artifact
+
+      - name: Check downloaded APK
+        run: cmp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk-artifact/app-debug.apk"
+
