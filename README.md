@@ -1,28 +1,24 @@
-# SCALPER / PRO V0.7 RED
+# SCALPER / PRO V0.71 RED — experimental paper-trading source
 
-Android Java project (paper trading only). No real orders, no API key, no live execution.
+This is a new V0.71 source prototype, not a verified APK. It has not been compiled in this environment. The GitHub Actions workflow must complete before installing.
 
-## Build and install the Android APK
+## Core rules
+- Binance USDT perpetual futures, BTC and eligible altcoins. The scanner rotates through up to 35 contracts per minute, analyzing up to 20 movers in each batch. **This is not full simultaneous monitoring of every altcoin.**
+- 30m and 1h SMA25 slopes (last two confirmed candles) must both point up for LONG, both down for SHORT.
+- Last confirmed 1m RSI(14) <=23 LONG, >=75 SHORT; MACD does not gate entry.
+- Paper-only market price proxy, 0.02% adverse entry/exit slippage, 0.05% taker fee per side (assumptions, not live exchange execution).
+- Defaults: 2x leverage, 20% margin/position, 80% aggregate, 4 positions, +2%/-1.5% ROE take/stop.
+- Four consecutive stop exits pause new entries for 15 minutes; daily 09:00 Asia/Seoul equity drawdown -10% blocks new entries until next 09:00.
+- Manual close, settings persistence, records, entry notifications, chart touch readout, basic MA/EMA overlay.
 
-The APK workflow runs for pull requests targeting `main`, relevant pushes to `main`, and manual runs. To build manually, open **Actions → Build CryptoScalper V0.7 RED APK → Run workflow**.
+## Known limitations / verification needed
+- Android build and device tests not performed. App does not have a foreground service; screen-off and process-kill continuous scanning are **not** supported. Opening app again is needed to resume after process death.
+- MA, EMA and Bollinger (25, 2σ) overlays are present; Bollinger bands may clip at the chart boundaries because price-axis autoscaling uses candles. Swipe changes visible window but is not a complete pinch-to-zoom chart.
+- Scanner performs many public API requests, may be rate-limited; robust retries, incremental data caching, and exchange-wide complete scans need further work.
+- The market-price proxy is based on last confirmed candle, not a real-time executable bid/ask. Fees and slippage are estimates.
+- Position monitoring occurs during scans, not at tick speed. TP/SL may be skipped in gaps; closed-candle pricing is not realistic fill simulation.
+- State persistence has no background service; settings changes affect newly opened positions, not existing stop/take levels.
+- Full strategy backtesting, loss streak and daily lockout test cases, chart UX, and all-altcoin coverage remain unverified.
 
-1. Open a successful workflow run and download **CryptoScalperPro_V0.7_RED_APK** under **Artifacts**.
-2. Extract the artifact ZIP and open `app-debug.apk` on an Android 8.0 or newer phone. If Android prompts for permission, allow APK installation from the app used to open the file.
-
-The APK is debug-signed. GitHub-hosted runners may generate a different debug key on a later run. Android requires the same signing key for an in-place update. Back up any data you need before uninstalling an older build.
-
-For a local build, install JDK 17, Gradle 8.9, Android SDK Platform 35 and Build Tools 35.0.0, then run `gradle --no-daemon :app:lintDebug :app:assembleDebug`. The output is `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Strategy
-- Binance USDⓈ-M 24h USDT quote-volume top 100 (volume means **quote turnover**, not coin quantity).
-- Rank by absolute 15-minute change; analyze top 20. The 15m change is a scanner filter only, not an entry condition.
-- On **closed 1m candles**: RSI(14) visited <=30 in recent 4 bars + MACD(12,26,9) DIF rounded bottom and negative histogram recovering => LONG; symmetric RSI >=70 + rounded top and positive histogram falling => SHORT.
-- Place paper limit 2 estimated ticks favorable, expire after 60s. **Tick size is an estimate**; exchange symbol filters are not queried. Fills are approximated using the most recently completed 1m candle's high/low and may not reflect actual execution sequence.
-- Paper leverage 3x, 20% margin per symbol, 30% total, 3 positions max. Per-position manual exit. Paper PnL includes approximate taker fee 0.05% per side on close; stop/TP are illustrative.
-- Polls approximately once per minute, but scanning 100 instruments sequentially can take longer. No background service; scanning stops when Android terminates the Activity. Positions persist locally, but pending orders and active toggle do not.
-
-## Known limitations
-- Public Binance Futures endpoints can be unavailable due to regional restrictions, rate limits, or network errors.
-- Simulated limit fill checks are simplified and may use price action that predates order placement; not a faithful exchange matching engine.
-- No guaranteed win rate. Test signals and risk assumptions before relying on results.
-- Current chart is a lightweight native plot; it is not Binance's TradingView chart.
+## GitHub upload
+Upload the *contents* of this folder to the repository root, keeping `.github/workflows/build.yml` and `app/src/main/java/com/scalper/pro/MainActivity.java` paths. This replaces files with the same paths. Back up V0.7 before overwriting `main`.
