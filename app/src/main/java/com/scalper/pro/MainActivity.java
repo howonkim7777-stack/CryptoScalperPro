@@ -15,12 +15,12 @@ import java.text.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** V0.73 RED. Simulated trades only; never sends exchange orders. */
+/** V0.73.1 RED. Simulated trades only; never sends exchange orders. */
 public class MainActivity extends Activity {
  static final int BG=0xff0b1322, PANEL=0xff19283d, FG=0xffedf3fc, GREEN=0xff37d0a3, RED=0xfff16a82, DIM=0xff9daec6, GOLD=0xffffc45a;
  final Handler handler=new Handler(Looper.getMainLooper()); final ExecutorService worker=Executors.newSingleThreadExecutor();
  final ArrayList<Coin> market=new ArrayList<>();final HashMap<String,Coin> cache=new HashMap<>();final ArrayList<Position> held=new ArrayList<>();final ArrayList<Trade> trades=new ArrayList<>();final ArrayList<Double> equityCurve=new ArrayList<>();
- LinearLayout root,content,nav;String page="홈",symbol="BTCUSDT",overlay="EMA",message="대기",chartInterval="5m",indicator1="VOL",indicator2="MACD";boolean running=false,allowEntries=true,scanning=false,atrEnabled=false,trailingEnabled=false;long lastScan=0,cooldownUntil=0,blockedUntil=0,lastEntryMinute=-1;int leverage=2,maxPositions=4,lossStreak=0;int rsiLong=23,rsiShort=75,rsiExitLong=70,rsiExitShort=30;double perMargin=.20,totalMargin=.80,takeRoe=.02,stopRoe=.015,atrMult=2.0,trailingRoe=.008,cash=100,dayStartEquity=100,initialEquity=100;long dayStart=0;int diagTrend=0,diagRsi=0,diagEligible=0,diagEntered=0,diagAnalyzed=0;long diagTime=0;int closed=0,wins=0;double grossWins=0,grossLosses=0,maxDrawdown=0,highWater=100;boolean destroyed=false,chartLoading=false;volatile boolean foreground=true;long rankingHour=-1;final ArrayList<Coin> ranked=new ArrayList<>();
+ LinearLayout root,content,nav;String page="홈",symbol="BTCUSDT",overlay="EMA",message="대기",chartInterval="5m",indicator1="VOL",indicator2="MACD";boolean running=false,allowEntries=true,scanning=false,atrEnabled=false,trailingEnabled=false;long lastScan=0,cooldownUntil=0,blockedUntil=0,lastEntryMinute=-1;int leverage=2,maxPositions=4,lossStreak=0;int rsiLong=23,rsiShort=75,rsiExitLong=70,rsiExitShort=30;double perMargin=.20,totalMargin=.80,takeRoe=.02,stopRoe=.015,atrMult=2.0,trailingRoe=.008,cash=100,dayStartEquity=100,initialEquity=100;long dayStart=0;int diagTrend=0,diagRsi=0,diagEligible=0,diagEntered=0,diagAnalyzed=0;long diagTime=0;int closed=0,wins=0;double grossWins=0,grossLosses=0,maxDrawdown=0,highWater=100;boolean destroyed=false,chartLoading=false;volatile boolean foreground=true;static final String[] WATCH={"BTCUSDT","ETHUSDT","XRPUSDT","SOLUSDT","BNBUSDT","DOGEUSDT","ADAUSDT","LINKUSDT","AVAXUSDT","LTCUSDT","TRXUSDT","XLMUSDT"};long rankingHour=-1;final ArrayList<Coin> ranked=new ArrayList<>();
  static class Coin {String name,signal="관망",why="대기";double price,change,volume,rsi,ma30,ma60,slope30,slope60,atr;double[] close,open,high,low,rsis,volumes;long updated;}
  static class Position {String name,side;double entry,qty,margin,stop,take,high,low;long time,lastMarkTime;Position(String n,String s,double e,double q,double m){name=n;side=s;entry=e;qty=q;margin=m;high=e;low=e;time=System.currentTimeMillis();}}
  static class Trade {String name,side,reason;double pnl,roe,entry,exit,target,slippage;long time,entryTime;Trade(String n,String s,String r,double p,double rr,double en,double ex){name=n;side=s;reason=r;pnl=p;roe=rr;entry=en;exit=ex;time=System.currentTimeMillis();}}
@@ -33,67 +33,47 @@ public class MainActivity extends Activity {
  static double[] rsi(double[] a){double[] r=new double[a.length];Arrays.fill(r,50);if(a.length<15)return r;double g=0,l=0;for(int i=1;i<=14;i++){double d=a[i]-a[i-1];g+=Math.max(0,d);l+=Math.max(0,-d);}g/=14;l/=14;for(int i=14;i<a.length;i++){if(i>14){double d=a[i]-a[i-1];g=(13*g+Math.max(0,d))/14;l=(13*l+Math.max(0,-d))/14;}r[i]=l==0?(g==0?50:100):100-100/(1+g/l);}return r;}
  static double[] ema(double[] a,int len){double[] r=new double[a.length];if(a.length==0)return r;r[0]=a[0];double k=2.0/(len+1);for(int i=1;i<a.length;i++)r[i]=r[i-1]+k*(a[i]-r[i-1]);return r;}
  void analyze(Coin c)throws Exception{
- JSONArray m1=candles(c.name,"1m",120);int n=m1.length()-1;if(n<35)throw new IOException("1m 캔들 부족");c.close=new double[n];c.open=new double[n];c.high=new double[n];c.low=new double[n];for(int i=0;i<n;i++){JSONArray k=m1.getJSONArray(i);c.open[i]=k.getDouble(1);c.high[i]=k.getDouble(2);c.low[i]=k.getDouble(3);c.close[i]=k.getDouble(4);}c.price=c.close[n-1];c.rsis=rsi(c.close);c.rsi=c.rsis[n-1];double tr=0;for(int i=n-14;i<n;i++)tr+=Math.max(c.high[i]-c.low[i],Math.max(Math.abs(c.high[i]-c.close[i-1]),Math.abs(c.low[i]-c.close[i-1])));c.atr=tr/14;
- JSONArray k30=candles(c.name,"30m",32),k60=candles(c.name,"1h",32);double[] v30=closes(k30,true),v60=closes(k60,true);c.ma30=sma(v30,v30.length-1,25);c.ma60=sma(v60,v60.length-1,25);c.slope30=c.ma30-sma(v30,v30.length-2,25);c.slope60=c.ma60-sma(v60,v60.length-2,25);
+ JSONArray k5=candles(c.name,"5m",110),k15=candles(c.name,"15m",65);
+ int n=k5.length()-1;if(n<60)throw new IOException("5m 확정봉 부족");
+ double[] close=closes(k5,true),e20=ema(close,20),e50=ema(close,50),e12=ema(close,12),e26=ema(close,26);
+ double[] macd=new double[n];for(int i=0;i<n;i++)macd[i]=e12[i]-e26[i];
+ double[] signal=ema(macd,9),trend=closes(k15,true),t20=ema(trend,20),t50=ema(trend,50);
+ double volume=0;for(int i=n-21;i<n-1;i++)volume+=k5.getJSONArray(i).getDouble(5);volume/=20;
+ double ratio=volume>0?k5.getJSONArray(n-1).getDouble(5)/volume:0;
+ c.close=close;c.price=close[n-1];c.rsi=rsi(close)[n-1];c.ma30=e20[n-1];c.ma60=e50[n-1];c.slope30=e20[n-1]-e50[n-1];c.slope60=t20[t20.length-1]-t50[t50.length-1];
  boolean up=c.slope30>0&&c.slope60>0,down=c.slope30<0&&c.slope60<0;
- if(up&&c.rsi<=rsiLong){c.signal="LONG";c.why="30m/1h MA25 상승 · RSI "+fmt(c.rsi)+" ≤"+rsiLong;}
- else if(down&&c.rsi>=rsiShort){c.signal="SHORT";c.why="30m/1h MA25 하락 · RSI "+fmt(c.rsi)+" ≥"+rsiShort;}
- else {c.signal="관망";c.why=(!up&&!down?"상위봉 추세 불일치 · ":up?"상승 추세 · ":"하락 추세 · ")+"RSI "+fmt(c.rsi);}
+ boolean bull=macd[n-1]>signal[n-1]&&macd[n-1]-signal[n-1]>macd[n-2]-signal[n-2];
+ boolean bear=macd[n-1]<signal[n-1]&&macd[n-1]-signal[n-1]<macd[n-2]-signal[n-2];
+ if(up&&bull&&ratio>=1.5&&c.rsi>=45&&c.rsi<=70)c.signal="LONG";
+ else if(down&&bear&&ratio>=1.5&&c.rsi>=30&&c.rsi<=55)c.signal="SHORT";
+ else c.signal="관망";
+ c.why="EMA "+(up?"상승":down?"하락":"불일치")+" · MACD "+(bull?"상승":bear?"하락":"중립")+" · 거래량 "+fmt(ratio)+"배 · RSI "+fmt(c.rsi);
  c.updated=System.currentTimeMillis();
  }
  void scan()throws Exception{
- // Refresh the 1-hour gainers/losers list once per KST-independent UTC hour.
- long hour=(System.currentTimeMillis()-kstDayStart(System.currentTimeMillis()))/14400000L;
- if(rankingHour!=hour||ranked.isEmpty()){
-  JSONObject info=new JSONObject(get("/fapi/v1/exchangeInfo"));
-  HashSet<String> eligible=new HashSet<>();
-  JSONArray symbols=info.getJSONArray("symbols");
-  for(int i=0;i<symbols.length();i++){JSONObject x=symbols.getJSONObject(i);if("TRADING".equals(x.optString("status"))&&"PERPETUAL".equals(x.optString("contractType"))&&"USDT".equals(x.optString("quoteAsset")))eligible.add(x.optString("symbol"));}
-  JSONArray tickers=new JSONArray(get("/fapi/v1/ticker/24hr"));
-  ArrayList<Coin> universe=new ArrayList<>();
-  for(int i=0;i<tickers.length();i++){JSONObject t=tickers.getJSONObject(i);String name=t.optString("symbol");if(!eligible.contains(name))continue;Coin c=new Coin();c.name=name;c.volume=t.optDouble("quoteVolume");c.price=t.optDouble("lastPrice");if(c.price>0)universe.add(c);}
-  ArrayList<Coin> changes=new ArrayList<>();
-  for(Coin c:universe){try{
-    JSONArray bars=candles(c.name,"1h",30);
-    if(bars.length()<26)continue;
-    long cutoff=kstDayStart(System.currentTimeMillis());
-    JSONArray first=null,last=null;
-    for(int bi=0;bi<bars.length()-1;bi++){JSONArray bar=bars.getJSONArray(bi);long t=bar.getLong(0);if(t>=cutoff&&t<cutoff+86400000L){if(first==null)first=bar;last=bar;}}
-    if(first==null||last==null)continue;
-    double open=first.getDouble(1),close=last.getDouble(4);
-    if(open<=0)continue;
-    c.change=100*(close/open-1);changes.add(c);
-    Thread.sleep(75);
-  }catch(Exception ignored){}}
-  changes.sort((a,b)->Double.compare(b.change,a.change));
-  ArrayList<Coin> selected=new ArrayList<>();
-  for(int i=0;i<Math.min(20,changes.size());i++)selected.add(changes.get(i));
-  for(int i=Math.max(0,changes.size()-20);i<changes.size();i++){Coin c=changes.get(i);if(!selected.contains(c))selected.add(c);}
-  if(!selected.isEmpty()){ranked.clear();ranked.addAll(selected);rankingHour=hour;}
+ ArrayList<Coin> analyzed=new ArrayList<>();int failures=0;
+ for(String name:WATCH){if(!foreground)return;Coin c=new Coin();c.name=name;
+  try{analyze(c);analyzed.add(c);cache.put(name,c);}catch(Exception e){failures++;message="분석 "+analyzed.size()+"/12 · "+name+" 오류 "+e.getMessage();}
  }
- ArrayList<Coin> analyzed=new ArrayList<>();
- for(Coin c:ranked){try{analyze(c);cache.put(c.name,c);analyzed.add(c);}catch(Exception ignored){}}
- for(Position p:new ArrayList<>(held)){if(!cache.containsKey(p.name)||System.currentTimeMillis()-cache.get(p.name).updated>45000){try{Coin c=new Coin();c.name=p.name;analyze(c);cache.put(c.name,c);}catch(Exception ignored){}}}
- if(!foreground)return;market.clear();market.addAll(analyzed);refreshDay();updateHeld();
- int trend=0,rsiPass=0,eligibleCount=0,enteredCount=0;
+ if(!foreground)return;
+ market.clear();market.addAll(analyzed);refreshDay();updateHeld();
+ int trend=0,signalCount=0,eligibleCount=0,enteredCount=0;
  boolean entryOpen=running&&allowEntries&&System.currentTimeMillis()>=cooldownUntil&&System.currentTimeMillis()>=blockedUntil;
+ long candle=System.currentTimeMillis()/300000L-1;
  for(Coin c:analyzed){
-  boolean up=c.slope30>0&&c.slope60>0,down=c.slope30<0&&c.slope60<0;
-  if(up||down)trend++;
-  if((up&&c.rsi<=rsiLong)||(down&&c.rsi>=rsiShort)){
-   rsiPass++;boolean duplicate=false;for(Position p:held)if(p.name.equals(c.name))duplicate=true; if(System.currentTimeMillis()<getSharedPreferences("v071",0).getLong("ban_"+c.name+"_"+c.signal,0))duplicate=true;
-   double eq=equity(),m=Math.min(eq*perMargin,Math.max(0,eq*totalMargin-usedMargin()));
-   if(entryOpen&&!duplicate&&held.size()<maxPositions&&m>=1&&cash>0&&lastEntryMinute!=System.currentTimeMillis()/60000){
-    eligibleCount++;int before=held.size();enter(c);if(held.size()>before)enteredCount++;
+  if(c.slope30*c.slope60>0)trend++;
+  if(!"관망".equals(c.signal)){signalCount++;boolean duplicate=false;
+   for(Position p:held)if(p.name.equals(c.name))duplicate=true;
+   if(System.currentTimeMillis()<getSharedPreferences("v071",0).getLong("ban_"+c.name+"_"+c.signal,0))duplicate=true;
+   if(entryOpen&&!duplicate&&held.size()<maxPositions&&candle>getSharedPreferences("v071",0).getLong("lastSignal_"+c.name+"_"+c.signal,-1)){
+    eligibleCount++;int before=held.size();enter(c);if(held.size()>before){enteredCount++;getSharedPreferences("v071",0).edit().putLong("lastSignal_"+c.name+"_"+c.signal,candle).apply();}
    }
   }
  }
- diagTrend=trend;diagRsi=rsiPass;diagEligible=eligibleCount;diagEntered=enteredCount;diagAnalyzed=analyzed.size();diagTime=System.currentTimeMillis();
- double eq=equity();equityCurve.add(eq);if(equityCurve.size()>500)equityCurve.remove(0);highWater=Math.max(highWater,eq);maxDrawdown=Math.max(maxDrawdown,highWater>0?(highWater-eq)/highWater:0);if(eq<=dayStartEquity*.90){blockedUntil=dayStart+86400000L;message="일일 -10% 제한 · 다음 09시까지 신규진입 중단";}else message="09시 기준 24h 상승·하락 각 20위 · "+analyzed.size()+"/40개 분석";save();
+ diagTrend=trend;diagRsi=signalCount;diagEligible=eligibleCount;diagEntered=enteredCount;diagAnalyzed=analyzed.size();diagTime=System.currentTimeMillis();
+ message="주요 12종목 분석 "+analyzed.size()+"/12 · 실패 "+failures;
+ save();
  }
- long kstDayStart(long now){Calendar c=Calendar.getInstance(TimeZone.getTimeZone("Asia/Seoul"));c.setTimeInMillis(now);if(c.get(Calendar.HOUR_OF_DAY)<9)c.add(Calendar.DATE,-1);c.set(Calendar.HOUR_OF_DAY,9);c.set(Calendar.MINUTE,0);c.set(Calendar.SECOND,0);c.set(Calendar.MILLISECOND,0);return c.getTimeInMillis();}
- void refreshDay(){long start=kstDayStart(System.currentTimeMillis());if(dayStart!=start){dayStart=start;dayStartEquity=equity();blockedUntil=0;}}
- double usedMargin(){double u=0;for(Position p:held)u+=p.margin;return u;}
  void enter(Coin c){if(System.currentTimeMillis()<getSharedPreferences("v071",0).getLong("ban_"+c.name+"_"+c.signal,0))return;if(held.size()>=maxPositions)return;for(Position p:held)if(p.name.equals(c.name))return;long minute=System.currentTimeMillis()/60000;if(lastEntryMinute==minute)return;double eq=equity();double m=Math.min(eq*perMargin,Math.max(0,eq*totalMargin-usedMargin()));if(m<1||cash<=0)return;
  // Simulation: market-price proxy plus adverse slippage and taker fees.
  double entry=c.price*("LONG".equals(c.signal)?1.0002:.9998),qty=m*leverage/entry;Position p=new Position(c.name,c.signal,entry,qty,m);double dir="LONG".equals(p.side)?1:-1;
@@ -104,18 +84,18 @@ public class MainActivity extends Activity {
  void exit(Position p,double marketPrice,String reason){if(!held.remove(p))return;double exit=marketPrice*("LONG".equals(p.side)?.9998:1.0002),d="LONG".equals(p.side)?1:-1;double gross=(exit-p.entry)*p.qty*d,fee=(p.entry+exit)*p.qty*.0005,net=gross-fee;cash+=net;double roe=net/p.margin;Trade t=new Trade(p.name,p.side,reason,net,roe,p.entry,exit);t.entryTime=p.time;t.target=reason.contains("손절")?p.stop:reason.contains("익절")?p.take:marketPrice;t.slippage=("LONG".equals(p.side)?marketPrice-exit:exit-marketPrice)/marketPrice*100;trades.add(0,t);if(trades.size()>500)trades.remove(trades.size()-1);closed++;if(net>0){wins++;grossWins+=net;}else grossLosses+=-net;if(reason.contains("손절")){String key="ban_"+p.name+"_"+p.side;android.content.SharedPreferences sp=getSharedPreferences("v071",0);int count=sp.getInt("loss_"+p.name+"_"+p.side,0)+1;long delay=count==1?300000L:count==2?900000L:1800000L;sp.edit().putInt("loss_"+p.name+"_"+p.side,count).putLong(key,System.currentTimeMillis()+delay).commit();lossStreak++;if(lossStreak>=4){cooldownUntil=System.currentTimeMillis()+900000L;lossStreak=0;}}else {lossStreak=0;getSharedPreferences("v071",0).edit().putInt("loss_"+p.name+"_"+p.side,0).apply();}save();}
  double equity(){double eq=cash;for(Position p:held){Coin c=cache.get(p.name);if(c!=null)eq+=(c.price-p.entry)*p.qty*("LONG".equals(p.side)?1:-1);}return eq;}
  void createChannel(){if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel("entries","모의 진입 알림",NotificationManager.IMPORTANCE_HIGH);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}}
- void notifyEntry(Position p){try{Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,"entries"):new Notification.Builder(this);b.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("V0.73 모의 "+p.side+" 진입").setContentText(p.name+" @ "+fmt(p.entry)).setAutoCancel(true);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify((int)(System.currentTimeMillis()%Integer.MAX_VALUE),b.build());}catch(Exception ignored){}}
+ void notifyEntry(Position p){try{Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,"entries"):new Notification.Builder(this);b.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("V0.73.1 모의 "+p.side+" 진입").setContentText(p.name+" @ "+fmt(p.entry)).setAutoCancel(true);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify((int)(System.currentTimeMillis()%Integer.MAX_VALUE),b.build());}catch(Exception ignored){}}
  String fmt(double n){return String.format(Locale.US,"%.4f",n);}String pct(double n){return String.format(Locale.US,"%+.2f%%",n*100);}String stamp(long n){return new SimpleDateFormat("MM-dd HH:mm",Locale.KOREA).format(new Date(n));}
  TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(10,10,10,10);return t;}
  void btn(LinearLayout row,String label,Runnable f){Button b=new Button(this);b.setAllCaps(false);b.setTextSize(13);b.setText(label);b.setTextColor(FG);android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(label.startsWith("●")?0xff087f70:0xff30425c);bg.setCornerRadius(18f*getResources().getDisplayMetrics().density);b.setBackground(bg);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(4,4,4,4);LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,56,1f);bp.setMargins(5,5,5,5);row.addView(b,bp);b.setOnClickListener(v->f.run());}
  void title(String s){TextView t=text(s,17,GREEN);t.setBackgroundColor(PANEL);content.addView(t);}
- void render(){if(destroyed)return;root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);root.setOnApplyWindowInsetsListener((view,insets)->{int top=insets.getSystemWindowInsetTop(),bottom=insets.getSystemWindowInsetBottom();view.setPadding(0,top,0,bottom);return insets;});setContentView(root);root.requestApplyInsets();root.addView(text("SCALPER / PRO   V0.73 RED",25,RED));root.addView(text("실시간 Binance Futures · "+(running?"분석 중":"분석 중지")+" · "+message,11,DIM));ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));content=new LinearLayout(this);content.setPadding(8,2,8,2);content.setOrientation(LinearLayout.VERTICAL);scroll.setFillViewport(true);scroll.addView(content,new android.widget.ScrollView.LayoutParams(-1,-2));switch(page){case "홈":home();break;case "차트":chart();break;case "시장":scanner();break;case "기록":records();break;default:settings();}nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);nav.setBackgroundColor(PANEL);nav.setMinimumHeight(60);root.addView(nav,new LinearLayout.LayoutParams(-1,60));for(String s:new String[]{"홈","차트","시장","기록","설정"}){TextView v=text(s,12,page.equals(s)?GREEN:FG);v.setGravity(Gravity.CENTER);nav.addView(v,new LinearLayout.LayoutParams(0,60,1));v.setOnClickListener(w->{page=s;render();});}}
+ void render(){if(destroyed)return;root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);root.setOnApplyWindowInsetsListener((view,insets)->{int top=insets.getSystemWindowInsetTop(),bottom=insets.getSystemWindowInsetBottom();view.setPadding(0,top,0,bottom);return insets;});setContentView(root);root.requestApplyInsets();root.addView(text("SCALPER / PRO   V0.73.1 RED",25,RED));root.addView(text("실시간 Binance Futures · "+(running?"분석 중":"분석 중지")+" · "+message,11,DIM));ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));content=new LinearLayout(this);content.setPadding(8,2,8,2);content.setOrientation(LinearLayout.VERTICAL);scroll.setFillViewport(true);scroll.addView(content,new android.widget.ScrollView.LayoutParams(-1,-2));switch(page){case "홈":home();break;case "차트":chart();break;case "시장":scanner();break;case "기록":records();break;default:settings();}nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);nav.setBackgroundColor(PANEL);nav.setMinimumHeight(60);root.addView(nav,new LinearLayout.LayoutParams(-1,60));for(String s:new String[]{"홈","차트","시장","기록","설정"}){TextView v=text(s,12,page.equals(s)?GREEN:FG);v.setGravity(Gravity.CENTER);nav.addView(v,new LinearLayout.LayoutParams(0,60,1));v.setOnClickListener(w->{page=s;render();});}}
  void home(){title("PAPER TRADING · 계좌 현황");double eq=equity();LinearLayout accountCard=new LinearLayout(this);accountCard.setOrientation(LinearLayout.VERTICAL);accountCard.setPadding(14,16,14,16);android.graphics.drawable.GradientDrawable accountBg=new android.graphics.drawable.GradientDrawable();accountBg.setColor(PANEL);accountBg.setCornerRadius(22f*getResources().getDisplayMetrics().density);accountCard.setBackground(accountBg);content.addView(accountCard,new LinearLayout.LayoutParams(-1,-2));accountCard.addView(text(fmt(eq)+" USDT",29,FG));content.addView(text("누적 "+pct((eq-initialEquity)/initialEquity)+" · 거래 "+closed+"회 · 승률 "+(closed==0?"--":fmt(wins*100.0/closed)+"%"),13,eq>=initialEquity?GREEN:RED));content.addView(text("잔액 "+fmt(cash)+" · 보유 "+held.size()+"/"+maxPositions+" · 증거금 "+fmt(usedMargin())+" · MDD "+pct(maxDrawdown),13,DIM));content.addView(text("PF "+(grossLosses==0?"--":fmt(grossWins/grossLosses))+" · 09시 기준 "+fmt(dayStartEquity)+" · "+(running?"자동분석 실행 중":"분석 정지"),13,DIM));LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);actions.setMinimumWidth(getResources().getDisplayMetrics().widthPixels-16);content.addView(actions,new LinearLayout.LayoutParams(-1,68));btn(actions,running?"분석 중지":"시작",()->{running=!running;save();render();});btn(actions,allowEntries?"진입 중지":"진입 재개",()->{allowEntries=!allowEntries;save();render();});content.addView(text("실시간 데이터 · "+message+" · 신규진입 "+(allowEntries?"허용":"중지"),12,DIM));content.addView(text("마지막 분석 "+(lastScan==0?"기록 없음":stamp(lastScan))+" · "+(running?"분석 실행 설정":"분석 중지 설정")+" · 백그라운드 포지션 감시 시각 "+(getSharedPreferences("v071",0).getLong("serviceHeartbeat",0)==0?"없음":stamp(getSharedPreferences("v071",0).getLong("serviceHeartbeat",0)))+"",12,DIM));
  title("진입 진단 · 최근 분석");
- content.addView(text(diagTime==0?"첫 분석 완료 후 표시됩니다.":"분석 "+diagAnalyzed+"/40 → 추세 일치 "+diagTrend+" → RSI 충족 "+diagRsi+" → 진입 가능 "+diagEligible+" → 모의진입 "+diagEntered,15,FG));
- content.addView(text("30m·1h MA25 방향 / 1m 확정봉 RSI≤"+rsiLong+" 또는 ≥"+rsiShort+" / 중복·증거금·진입제한 검사",12,DIM));
+ content.addView(text(diagTime==0?"첫 분석 완료 후 표시됩니다.":"분석 "+diagAnalyzed+"/12 → 추세 일치 "+diagTrend+" → RSI 충족 "+diagRsi+" → 진입 가능 "+diagEligible+" → 모의진입 "+diagEntered,15,FG));
+ content.addView(text("15m/5m EMA20·50 / 5m MACD / 거래량 1.5배 / 확정봉 / 중복·진입제한 검사",12,DIM));
  content.addView(text(diagTime==0?"":("최근 진단 "+stamp(diagTime)+(diagRsi==0?" · RSI 조건 없음":diagEligible==0?" · 진입 제한 확인":diagEntered==0?" · 진입 처리 확인 필요":" · 모의진입 발생")),12,DIM));if(System.currentTimeMillis()<cooldownUntil||System.currentTimeMillis()<blockedUntil)content.addView(text("신규 진입 제한: "+stamp(Math.max(cooldownUntil,blockedUntil))+"까지 (분석·기록은 계속 가능)",13,RED));title("보유 포지션 · 종목 터치 시 차트");if(held.isEmpty())content.addView(text("보유 포지션 없음",14,DIM));for(Position p:new ArrayList<>(held)){Coin c=cache.get(p.name);double price=c==null?p.entry:c.price;TextView t=text(p.name+"  "+p.side+"  "+pct((price-p.entry)/p.entry*("LONG".equals(p.side)?leverage:-leverage))+"\n진입 "+fmt(p.entry)+"  현재 "+fmt(price)+"\n익절 "+fmt(p.take)+"  손절 "+fmt(p.stop),14,"LONG".equals(p.side)?GREEN:RED);content.addView(t);t.setOnClickListener(v->{symbol=p.name;page="차트";render();});Button b=new Button(this);b.setText(p.name+" 개별 모의청산");content.addView(b);b.setOnClickListener(v->new AlertDialog.Builder(this).setMessage(p.name+" 포지션을 모의 시장가로 청산할까요?").setNegativeButton("취소",null).setPositiveButton("청산",(d,w)->{exit(p,price,"수동청산");render();}).show());}}
- void scanner(){title("시장 스캐너 · 24시간 상승 TOP20 / 하락 TOP20");content.addView(text("09시 기준 24시간 등락률 · 4시간마다 순위 갱신 · RSI/MA25는 진입 판단용",12,DIM));
+ void scanner(){title("시장 스캐너 · 주요 코인 12종목");content.addView(text("09시 기준 24시간 등락률 · 4시간마다 순위 갱신 · RSI/MA25는 진입 판단용",12,DIM));
  for(Coin c:market){LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(10,10,10,10);card.setBackgroundColor(PANEL);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,5,0,5);content.addView(card,lp);
  int color=c.change>=0?GREEN:RED;
  LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);card.addView(head,new LinearLayout.LayoutParams(-1,84));
