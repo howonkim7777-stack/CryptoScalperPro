@@ -88,7 +88,17 @@ public class MainActivity extends Activity {
  p.take=entry*(1+dir*takeRoe/leverage);p.stop=entry*(1-dir*stopRoe/leverage);
  if(atrEnabled&&c.atr>0){double atrStop=entry-dir*atrMult*c.atr,atrTake=entry+dir*atrMult*c.atr;if(dir>0){p.stop=Math.max(p.stop,atrStop);p.take=Math.min(p.take,atrTake);}else{p.stop=Math.min(p.stop,atrStop);p.take=Math.max(p.take,atrTake);}}
  held.add(p);lastEntryMinute=minute;notifyEntry(p);save();}
- void updateHeld(){if(!foreground)return;for(Position p:new ArrayList<>(held)){Coin c=cache.get(p.name);if(c==null)continue;double mark=c.price;p.lastMarkTime=System.currentTimeMillis();p.high=Math.max(p.high,mark);p.low=Math.min(p.low,mark);double d="LONG".equals(p.side)?1:-1;if(trailingEnabled){double t=d>0?p.high*(1-trailingRoe/leverage):p.low*(1+trailingRoe/leverage);p.stop=d>0?Math.max(p.stop,t):Math.min(p.stop,t);}boolean stop=d>0?mark<=p.stop:mark>=p.stop,take=d>0?mark>=p.take:mark<=p.take;boolean rsiExit=false;/* RSI exit is evaluated on confirmed 1m bars by AnalysisService only. */if(stop||take)exit(p,mark,stop?(trailingEnabled?"손절/추적":"손절"):take?"익절":"RSI 청산");}}
+ void updateHeld(){if(!foreground)return;for(Position p:new ArrayList<>(held)){Coin c=cache.get(p.name);if(c==null)continue;double mark=c.price;p.lastMarkTime=System.currentTimeMillis();p.high=Math.max(p.high,mark);p.low=Math.min(p.low,mark);double d="LONG".equals(p.side)?1:-1;if(trailingEnabled){double t=d>0?p.high*(1-trailingRoe/leverage):p.low*(1+trailingRoe/leverage);p.stop=d>0?Math.max(p.stop,t):Math.min(p.stop,t);}boolean stop=d>0?mark<=p.stop:mark>=p.stop,take=d>0?mark>=p.take:mark<=p.take;boolean rsiExit=false;
+ if(rsiExitEnabled&&!stop&&!take&&System.currentTimeMillis()-p.time>=300000L){
+  try{
+   JSONArray bars=candles(p.name,"1m",40);double[] closes1=closes(bars,true);
+   double rr=rsi(closes1)[closes1.length-1];
+   double ex=mark*(d>0?.9998:1.0002);
+   double net=(ex-p.entry)*p.qty*d-(p.entry+ex)*p.qty*.0005;
+   rsiExit=net>0&&(d>0?rr>=rsiExitLong:rr<=rsiExitShort);
+  }catch(Exception ignored){}
+ }
+ if(stop||take||rsiExit)exit(p,mark,stop?(trailingEnabled?"손절/추적":"손절"):take?"익절":"RSI 청산");}}
  void exit(Position p,double marketPrice,String reason){if(!held.remove(p))return;double exit=marketPrice*("LONG".equals(p.side)?.9998:1.0002),d="LONG".equals(p.side)?1:-1;double gross=(exit-p.entry)*p.qty*d,fee=(p.entry+exit)*p.qty*.0005,net=gross-fee;cash+=net;double roe=net/p.margin;Trade t=new Trade(p.name,p.side,reason,net,roe,p.entry,exit);t.entryTime=p.time;t.target=reason.contains("손절")?p.stop:reason.contains("익절")?p.take:marketPrice;t.slippage=("LONG".equals(p.side)?marketPrice-exit:exit-marketPrice)/marketPrice*100;trades.add(0,t);if(trades.size()>500)trades.remove(trades.size()-1);closed++;if(net>0){wins++;grossWins+=net;}else grossLosses+=-net;if(reason.contains("손절")){String key="ban_"+p.name+"_"+p.side;android.content.SharedPreferences sp=getSharedPreferences("v071",0);int count=sp.getInt("loss_"+p.name+"_"+p.side,0)+1;long delay=count==1?300000L:count==2?900000L:1800000L;sp.edit().putInt("loss_"+p.name+"_"+p.side,count).putLong(key,System.currentTimeMillis()+delay).commit();lossStreak++;if(lossStreak>=4){cooldownUntil=System.currentTimeMillis()+900000L;lossStreak=0;}}else {lossStreak=0;getSharedPreferences("v071",0).edit().putInt("loss_"+p.name+"_"+p.side,0).apply();}save();}
  double equity(){double eq=cash;for(Position p:held){Coin c=cache.get(p.name);if(c!=null)eq+=(c.price-p.entry)*p.qty*("LONG".equals(p.side)?1:-1);}return eq;}
  void createChannel(){if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel("entries","모의 진입 알림",NotificationManager.IMPORTANCE_HIGH);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}}
