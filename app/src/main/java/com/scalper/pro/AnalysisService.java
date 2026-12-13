@@ -17,7 +17,7 @@ public class AnalysisService extends Service {
  @Override public void onCreate(){super.onCreate();
   if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"모의투자 백그라운드 모니터링",NotificationManager.IMPORTANCE_LOW);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}
   Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-  b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.8 RED").setContentText("모의 포지션 감시 중 · 실제 주문 없음").setOngoing(true);
+  b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.8 RED").setContentText("모의 포지션 감시 중 · 실제 주문 없음").setOngoing(true); Intent open=new Intent(this,MainActivity.class);open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);PendingIntent tap=PendingIntent.getActivity(this,721,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.setContentIntent(tap);
   startForeground(721,b.build());
   timer.scheduleWithFixedDelay(()->{if(!busy){busy=true;try{monitor();}catch(Exception e){getSharedPreferences("v071",0).edit().putString("serviceError",e.toString()).apply();}finally{busy=false;}}},0,5,TimeUnit.SECONDS);
  }
