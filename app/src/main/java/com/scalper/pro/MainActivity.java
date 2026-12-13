@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
  message="주요 12종목 분석 "+analyzed.size()+"/12 · 실패 "+failures;
  save();
  }
+ long kstDayStart(long now){java.util.Calendar cal=java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Seoul"));cal.setTimeInMillis(now);cal.set(java.util.Calendar.HOUR_OF_DAY,9);cal.set(java.util.Calendar.MINUTE,0);cal.set(java.util.Calendar.SECOND,0);cal.set(java.util.Calendar.MILLISECOND,0);if(cal.getTimeInMillis()>now)cal.add(java.util.Calendar.DATE,-1);return cal.getTimeInMillis();}
  double usedMargin(){double sum=0;for(Position p:held)sum+=p.margin;return sum;}
  void refreshDay(){long start=kstDayStart(System.currentTimeMillis());if(dayStart!=start){dayStart=start;dayStartEquity=equity();blockedUntil=0;}if(dayStartEquity>0&&equity()<=dayStartEquity*.90)blockedUntil=start+86400000L;}
  void enter(Coin c){if(System.currentTimeMillis()<getSharedPreferences("v071",0).getLong("ban_"+c.name+"_"+c.signal,0))return;if(held.size()>=maxPositions)return;for(Position p:held)if(p.name.equals(c.name))return;long minute=System.currentTimeMillis()/60000;if(lastEntryMinute==minute)return;double eq=equity();double m=Math.min(eq*perMargin,Math.max(0,eq*totalMargin-usedMargin()));if(m<1||cash<=0)return;
