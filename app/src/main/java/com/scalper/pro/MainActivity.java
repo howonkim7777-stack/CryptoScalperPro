@@ -98,7 +98,34 @@ public class MainActivity extends Activity {
  content.addView(text(diagTime==0?"첫 분석 완료 후 표시됩니다.":"분석 "+diagAnalyzed+"/12 → 추세 일치 "+diagTrend+" → 전략 신호 "+diagRsi+" → 진입 가능 "+diagEligible+" → 모의진입 "+diagEntered,15,FG));
  content.addView(text("15m/5m EMA20·50 / 5m MACD / 거래량 1.5배 / 확정봉 / 중복·진입제한 검사",12,DIM));
  content.addView(text(diagTime==0?"":("최근 진단 "+stamp(diagTime)+(diagRsi==0?" · EMA/MACD/거래량/RSI 동시 충족 없음":diagEligible==0?" · 진입 제한 확인":diagEntered==0?" · 진입 처리 확인 필요":" · 모의진입 발생")),12,DIM));if(System.currentTimeMillis()<cooldownUntil||System.currentTimeMillis()<blockedUntil)content.addView(text("신규 진입 제한: "+stamp(Math.max(cooldownUntil,blockedUntil))+"까지 (분석·기록은 계속 가능)",13,RED));title("보유 포지션 · 터치 시 바이낸스 선물 차트");if(held.isEmpty())content.addView(text("보유 포지션 없음",14,DIM));for(Position p:new ArrayList<>(held)){Coin c=cache.get(p.name);double price=c==null?p.entry:c.price;TextView t=text(p.name+"  "+p.side+"  "+pct((price-p.entry)/p.entry*("LONG".equals(p.side)?leverage:-leverage))+"\n진입 "+fmt(p.entry)+"  현재 "+fmt(price)+"\n익절 "+fmt(p.take)+"  손절 "+fmt(p.stop),14,"LONG".equals(p.side)?GREEN:RED);content.addView(t);t.setOnClickListener(v->openBinanceFutures(p.name));Button b=new Button(this);b.setText(p.name+" 개별 모의청산");content.addView(b);b.setOnClickListener(v->new AlertDialog.Builder(this).setMessage(p.name+" 포지션을 모의 시장가로 청산할까요?").setNegativeButton("취소",null).setPositiveButton("청산",(d,w)->{exit(p,price,"수동청산");render();}).show());}}
- void openBinanceFutures(String pair){android.net.Uri url=android.net.Uri.parse("https://www.binance.com/en/futures/"+pair);try{Intent app=new Intent(Intent.ACTION_VIEW,url);app.setPackage("com.binance.dev");app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(app);}catch(Exception e){try{startActivity(new Intent(Intent.ACTION_VIEW,url));}catch(Exception ex){Toast.makeText(this,"바이낸스 차트를 열 수 없습니다: "+ex.getMessage(),Toast.LENGTH_LONG).show();}}}
+ void openBinanceFutures(String pair){
+ android.net.Uri url=android.net.Uri.parse("https://www.binance.com/en/futures/"+pair);
+ // Prefer the user's installed official Binance app; never silently redirect to a browser.
+ try{
+  Intent deep=new Intent(Intent.ACTION_VIEW,url);
+  deep.setPackage("com.binance.dev");
+  deep.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+  startActivity(deep);
+  return;
+ }catch(Exception ignored){}
+ // Some Binance app versions do not accept public futures URLs as deep links.
+ // Open the installed app itself and explain that the chart must be selected manually.
+ try{
+  Intent launch=getPackageManager().getLaunchIntentForPackage("com.binance.dev");
+  if(launch!=null){
+   launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+   startActivity(launch);
+   Toast.makeText(this,"바이낸스 앱 실행됨 · "+pair+" 선물 차트를 선택하세요",Toast.LENGTH_LONG).show();
+   return;
+  }
+ }catch(Exception ignored){}
+ new AlertDialog.Builder(this).setTitle("바이낸스 앱 연결 확인")
+  .setMessage("설치된 Binance 앱으로 "+pair+" 선물 차트를 직접 열지 못했습니다. 앱 설치/활성화 여부를 확인하거나 웹 차트를 여세요.")
+  .setPositiveButton("웹 선물 차트",(d,w)->{
+   try{startActivity(new Intent(Intent.ACTION_VIEW,url));}
+   catch(Exception e){Toast.makeText(this,"차트를 열 수 없습니다",Toast.LENGTH_LONG).show();}
+  }).setNegativeButton("취소",null).show();
+}
  void scanner(){title("시장 스캐너 · 주요 코인 12종목");
  content.addView(text("5분 확정봉 등락률 · 5m/15m EMA20·50 · MACD · 거래량 1.5배 · RSI",12,DIM));
  for(Coin c:market){
@@ -113,8 +140,8 @@ public class MainActivity extends Activity {
  card.addView(text("MACD "+String.format(Locale.US,"%+.6f",c.macdHist)+" ("+(c.macdDelta>0?"강화":"약화")+")",12,DIM));
  card.addView(text("거래량 "+String.format(Locale.US,"%.2f",c.volumeRatio)+"배 / 필요 1.50배 "+(c.volumeRatio>=1.5?"✓ 충족":"· 미충족"),12,c.volumeRatio>=1.5?GREEN:DIM));
  android.widget.ProgressBar bar=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(200);bar.setProgress(Math.min(200,(int)(c.volumeRatio*100)));bar.setProgressTintList(android.content.res.ColorStateList.valueOf(c.volumeRatio>=1.5?GREEN:GOLD));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,8);bp.setMargins(0,8,0,8);card.addView(bar,bp);
- card.addView(text("분석 "+stamp(c.updated)+" · 터치하면 앱 차트 열기",11,DIM));
- card.setOnClickListener(v->{symbol=c.name;page="차트";render();});
+ card.addView(text("분석 "+stamp(c.updated)+" · 터치하면 바이낸스 선물 차트 열기",11,DIM));
+ card.setOnClickListener(v->openBinanceFutures(c.name));
  }
  if(market.isEmpty())content.addView(text("12종목 첫 분석을 기다리는 중입니다.",14,DIM));
  }
