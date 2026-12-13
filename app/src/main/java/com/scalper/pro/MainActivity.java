@@ -74,6 +74,8 @@ public class MainActivity extends Activity {
  message="주요 12종목 분석 "+analyzed.size()+"/12 · 실패 "+failures;
  save();
  }
+ double usedMargin(){double sum=0;for(Position p:held)sum+=p.margin;return sum;}
+ void refreshDay(){long start=kstDayStart(System.currentTimeMillis());if(dayStart!=start){dayStart=start;dayStartEquity=equity();blockedUntil=0;}if(dayStartEquity>0&&equity()<=dayStartEquity*.90)blockedUntil=start+86400000L;}
  void enter(Coin c){if(System.currentTimeMillis()<getSharedPreferences("v071",0).getLong("ban_"+c.name+"_"+c.signal,0))return;if(held.size()>=maxPositions)return;for(Position p:held)if(p.name.equals(c.name))return;long minute=System.currentTimeMillis()/60000;if(lastEntryMinute==minute)return;double eq=equity();double m=Math.min(eq*perMargin,Math.max(0,eq*totalMargin-usedMargin()));if(m<1||cash<=0)return;
  // Simulation: market-price proxy plus adverse slippage and taker fees.
  double entry=c.price*("LONG".equals(c.signal)?1.0002:.9998),qty=m*leverage/entry;Position p=new Position(c.name,c.signal,entry,qty,m);double dir="LONG".equals(p.side)?1:-1;
