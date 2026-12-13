@@ -17,7 +17,7 @@ public class AnalysisService extends Service {
  @Override public void onCreate(){super.onCreate();
   if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"모의투자 백그라운드 모니터링",NotificationManager.IMPORTANCE_LOW);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}
   Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-  b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.8 RED").setContentText("모의 포지션 감시 중 · 실제 주문 없음").setOngoing(true); Intent open=new Intent(this,MainActivity.class);open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);PendingIntent tap=PendingIntent.getActivity(this,721,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.setContentIntent(tap);
+  b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.81 RED").setContentText("모의 포지션 감시 중 · 실제 주문 없음").setOngoing(true); Intent open=new Intent(this,MainActivity.class);open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);PendingIntent tap=PendingIntent.getActivity(this,721,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.setContentIntent(tap);
   startForeground(721,b.build());
   timer.scheduleWithFixedDelay(()->{if(!busy){busy=true;try{monitor();}catch(Exception e){getSharedPreferences("v071",0).edit().putString("serviceError",e.toString()).apply();}finally{busy=false;}}},0,5,TimeUnit.SECONDS);
  }
@@ -26,7 +26,7 @@ public class AnalysisService extends Service {
  void monitor()throws Exception{
   android.content.SharedPreferences pref=getSharedPreferences("v071",0);
   JSONObject state=new JSONObject(pref.getString("state","{}"));
-  if(!state.optBoolean("running",false)){stopSelf();return;}
+  if(!state.optBoolean("running",false)||state.optBoolean("systemStopped",false)){stopSelf();return;}
   JSONArray positions=state.optJSONArray("positions");
   if(positions==null||positions.length()==0){pref.edit().putLong("serviceHeartbeat",System.currentTimeMillis()).apply();return;}
   JSONArray tickers=new JSONArray(get("https://fapi.binance.com/fapi/v1/ticker/price"));
@@ -37,7 +37,7 @@ public class AnalysisService extends Service {
   int closed=state.optInt("closed"),wins=state.optInt("wins"),lossStreak=state.optInt("lossStreak");
   int leverage=Math.max(1,state.optInt("leverage",2));
   boolean trailing=state.optBoolean("trailingEnabled",false);double trail=state.optDouble("trailingRoe",.008);
-  long cooldown=state.optLong("cooldownUntil",0);int rsiExitLong=state.optInt("rsiExitLong",70),rsiExitShort=state.optInt("rsiExitShort",30);
+  long cooldown=state.optLong("cooldownUntil",0);int rsiExitLong=state.optInt("rsiExitLong",75),rsiExitShort=state.optInt("rsiExitShort",25);boolean rsiEnabled=state.optBoolean("rsiExitEnabled",false);
   for(int i=0;i<positions.length();i++){
    JSONObject p=positions.getJSONObject(i);Double mark=marks.get(p.optString("n"));if(mark==null||mark<=0){remaining.put(p);continue;}
    boolean isLong="LONG".equals(p.optString("s"));double entry=p.getDouble("e"),qty=p.getDouble("q");
@@ -45,7 +45,7 @@ public class AnalysisService extends Service {
    double stop=p.getDouble("stop"),take=p.getDouble("take");
    if(trailing){double t=isLong?high*(1-trail/leverage):low*(1+trail/leverage);stop=isLong?Math.max(stop,t):Math.min(stop,t);}
    boolean hitStop=isLong?mark<=stop:mark>=stop,hitTake=isLong?mark>=take:mark<=take;
-   boolean hitRsi=false;long candleMinute=System.currentTimeMillis()/60000L-1; if(!hitStop&&!hitTake&&p.optLong("entryTime",0)/60000L<candleMinute&&p.optLong("lastRsiMinute",-1)<candleMinute){try{double rsi=lastConfirmedRsi(p.getString("n"));hitRsi=Double.isFinite(rsi)&&(isLong?rsi>=rsiExitLong:rsi<=rsiExitShort);p.put("lastRsiMinute",candleMinute);p.put("lastRsi",rsi);}catch(Exception ignored){}}if(!hitStop&&!hitTake&&!hitRsi){p.put("high",high);p.put("low",low);p.put("stop",stop);p.put("lastMarkTime",System.currentTimeMillis());remaining.put(p);continue;}
+   boolean hitRsi=false;long candleMinute=System.currentTimeMillis()/60000L-1; if(rsiEnabled&&!hitStop&&!hitTake&&System.currentTimeMillis()-p.optLong("entryTime",0)>=300000L&&p.optLong("lastRsiMinute",-1)<candleMinute){try{double rsi=lastConfirmedRsi(p.getString("n"));double estimatedExit=mark*(isLong?.9998:1.0002);double netEstimate=(estimatedExit-entry)*qty*(isLong?1:-1)-(entry+estimatedExit)*qty*.0005;hitRsi=netEstimate>0&&Double.isFinite(rsi)&&(isLong?rsi>=rsiExitLong:rsi<=rsiExitShort);p.put("lastRsiMinute",candleMinute);p.put("lastRsi",rsi);}catch(Exception ignored){}}if(!hitStop&&!hitTake&&!hitRsi){p.put("high",high);p.put("low",low);p.put("stop",stop);p.put("lastMarkTime",System.currentTimeMillis());remaining.put(p);continue;}
    double exit=mark*(isLong?.9998:1.0002),gross=(exit-entry)*qty*(isLong?1:-1),fee=(entry+exit)*qty*.0005,net=gross-fee;
    cash+=net;closed++;if(net>0){wins++;grossWins+=net;}else grossLosses+=-net;
    if(hitStop){String key="ban_"+p.optString("n")+"_"+p.optString("s");int consecutive=pref.getInt("loss_"+p.optString("n")+"_"+p.optString("s"),0)+1;long delay=consecutive==1?300000L:consecutive==2?900000L:1800000L;pref.edit().putInt("loss_"+p.optString("n")+"_"+p.optString("s"),consecutive).putLong(key,System.currentTimeMillis()+delay).commit();lossStreak++;if(lossStreak>=4){cooldown=System.currentTimeMillis()+900000L;lossStreak=0;}}else {lossStreak=0;pref.edit().putInt("loss_"+p.optString("n")+"_"+p.optString("s"),0).commit();}
