@@ -1,5 +1,5 @@
 
-name: Build CryptoScalper V0.73 RED APK
+name: Build CryptoScalper V0.8 RED APK
 
 on:
   workflow_dispatch:
@@ -56,7 +56,7 @@ jobs:
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: CryptoScalperPro_V0.73_RED_APK
+          name: CryptoScalperPro_V0.8_RED_APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
