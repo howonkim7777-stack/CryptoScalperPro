@@ -56,6 +56,10 @@ public class AnalysisService extends Service {
   pref.edit().putString("state",state.toString()).putLong("serviceHeartbeat",System.currentTimeMillis()).commit();
  }
  @Override public int onStartCommand(Intent intent,int flags,int startId){return START_STICKY;}
+ @Override public void onTimeout(int startId,int fgsType){
+  getSharedPreferences("v071",0).edit().putString("serviceError","Android foreground service time limit reached; stopped safely").apply();
+  stopSelf();
+ }
  @Override public void onDestroy(){timer.shutdownNow();super.onDestroy();}
  @Override public IBinder onBind(Intent intent){return null;}
 }
