@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, v072-red-development, v073-red-development, v0731-stability, v081-development, v081-crashfix]
+    branches: [main, v072-red-development, v073-red-development, v0731-stability, v081-development, v081-crashfix, v081-recovery-isolated]
     paths:
       - 'app/**'
       - 'build.gradle'
@@ -56,7 +56,7 @@ jobs:
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: CryptoScalperPro_V0.81_RED_APK
+          name: CryptoScalperPro_V0.81_RECOVERY_APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
