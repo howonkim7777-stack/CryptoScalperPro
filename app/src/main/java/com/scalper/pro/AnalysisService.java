@@ -27,6 +27,7 @@ public class AnalysisService extends Service {
    IOException last=null;
    for(int attempt=0;attempt<4;attempt++){
      HttpURLConnection c=null;
+     getSharedPreferences("v071",0).edit().putInt("engineRetry",attempt).apply();
      try{
        c=(HttpURLConnection)new URL("https://fapi.binance.com"+url).openConnection();
        c.setConnectTimeout(10000);c.setReadTimeout(10000);
@@ -35,12 +36,13 @@ public class AnalysisService extends Service {
        if(status!=200){if(status<500 || status==501)throw new IllegalStateException("HTTP "+status);throw new IOException("HTTP "+status);}
        ByteArrayOutputStream b=new ByteArrayOutputStream();
        try(InputStream in=c.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);}
+       getSharedPreferences("v071",0).edit().putLong("engineLastOk",System.currentTimeMillis()).putString("engineNetError","").putInt("engineRetry",0).apply();
        return b.toString("UTF-8");
-     }catch(IOException e){last=e;}
+     }catch(IOException e){last=e;getSharedPreferences("v071",0).edit().putString("engineNetError",e instanceof java.net.UnknownHostException?"DNS 오류":e.getClass().getSimpleName()).apply();}
      finally{if(c!=null)c.disconnect();}
      if(attempt<3)try{Thread.sleep(new long[]{1000,3000,5000}[attempt]);}catch(InterruptedException e){Thread.currentThread().interrupt();throw e;}
    }
-   throw last;
+   getSharedPreferences("v071",0).edit().putInt("engineRetry",-1).apply();throw last;
  }
  JSONArray candles(String name,String tf,int count)throws Exception{return new JSONArray(get("/fapi/v1/klines?symbol="+name+"&interval="+tf+"&limit="+count));}
  double[] closes(JSONArray a)throws Exception{double[] x=new double[a.length()-1];for(int i=0;i<x.length;i++)x[i]=a.getJSONArray(i).getDouble(4);return x;}
@@ -121,8 +123,9 @@ public class AnalysisService extends Service {
  JSONObject p=new JSONObject();p.put("n",name);p.put("s",side);p.put("e",entry);p.put("q",qty);p.put("m",margin);p.put("entryTime",now);p.put("high",entry);p.put("low",entry);p.put("peakRoe",0);p.put("trailArmed",false);p.put("stop",entry*(1-dir*stopRoe/lev));p.put("take",0);
  if(atrOn){double av=atr(k5);if(av>0){p.put("stop",dir>0?Math.max(p.getDouble("stop"),entry-s.optDouble("atrMult",2)*av):Math.min(p.getDouble("stop"),entry+s.optDouble("atrMult",2)*av));p.put("take",entry+dir*s.optDouble("atrMult",2)*2*av);}}
  ps.put(p);entered++;pref.edit().putLong("lastSignal_"+name+"_"+side,bar).commit();
- }catch(Exception ignored){}
+ }catch(Exception ignored){if(!pref.getString("engineNetError","").isEmpty())break;}
  }
+ if(analyzed==0)lastScan=0;
  s.put("marketSnapshot",snapshot);s.put("diagAnalyzed",analyzed);s.put("diagTrend",trends);s.put("diagRsi",signals);s.put("diagEligible",eligible);s.put("diagEntered",entered);s.put("diagTime",now);s.put("lastScan",now);
  }
  s.put("positions",ps);s.put("trades",trades);
