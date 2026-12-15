@@ -30,10 +30,10 @@ public class AnalysisService extends Service {
      getSharedPreferences("v071",0).edit().putInt("engineRetry",attempt).apply();
      try{
        c=(HttpURLConnection)new URL("https://fapi.binance.com"+url).openConnection();
-       c.setConnectTimeout(10000);c.setReadTimeout(10000);
-       c.setUseCaches(false);c.setRequestProperty("Connection","close");
+       c.setConnectTimeout(8000);c.setReadTimeout(8000);
+       c.setUseCaches(false);
        int status=c.getResponseCode();
-       if(status!=200){if(status<500 || status==501)throw new IllegalStateException("HTTP "+status);throw new IOException("HTTP "+status);}
+       if(status!=200){getSharedPreferences(PREF,0).edit().putString("engineNetError","HTTP "+status).apply();if(status<500 || status==501)throw new IllegalStateException("HTTP "+status);throw new IOException("HTTP "+status);}
        ByteArrayOutputStream b=new ByteArrayOutputStream();
        try(InputStream in=c.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);}
        getSharedPreferences("v071",0).edit().putLong("engineLastOk",System.currentTimeMillis()).putString("engineNetError","").putInt("engineRetry",0).apply();
@@ -57,12 +57,13 @@ public class AnalysisService extends Service {
  JSONObject s=new JSONObject(pref.getString("state","{}"));
  if(!s.optBoolean("running",false)||s.optBoolean("systemStopped",false)){stopSelf();return;}
  long now=System.currentTimeMillis();
+ pref.edit().putLong("serviceHeartbeat",now).putString("serviceError","").apply();
  JSONArray ps=s.optJSONArray("positions");if(ps==null)ps=new JSONArray();
  JSONArray trades=s.optJSONArray("trades");if(trades==null)trades=new JSONArray();
  int lev=Math.max(1,s.optInt("leverage",2));
  double stopRoe=s.optDouble("stopRoe",.015),act=s.optDouble("trailingActivation",.04),give=s.optDouble("trailingRoe",.02);
  boolean trailing=s.optBoolean("trailingEnabled",true),atrOn=s.optBoolean("atrEnabled",false);
- double cash=s.optDouble("cash",100),grossWins=s.optDouble("grossWins"),grossLosses=s.optDouble("grossLosses");
+ double cash=s.optDouble("cash",100),grossWins=s.optDouble("grossWins",0),grossLosses=s.optDouble("grossLosses",0);
  int closed=s.optInt("closed"),wins=s.optInt("wins"),lossStreak=s.optInt("lossStreak");
  long cooldown=s.optLong("cooldownUntil",0);
  JSONArray remaining=new JSONArray();
@@ -123,7 +124,7 @@ public class AnalysisService extends Service {
  JSONObject p=new JSONObject();p.put("n",name);p.put("s",side);p.put("e",entry);p.put("q",qty);p.put("m",margin);p.put("entryTime",now);p.put("high",entry);p.put("low",entry);p.put("peakRoe",0);p.put("trailArmed",false);p.put("stop",entry*(1-dir*stopRoe/lev));p.put("take",0);
  if(atrOn){double av=atr(k5);if(av>0){p.put("stop",dir>0?Math.max(p.getDouble("stop"),entry-s.optDouble("atrMult",2)*av):Math.min(p.getDouble("stop"),entry+s.optDouble("atrMult",2)*av));p.put("take",entry+dir*s.optDouble("atrMult",2)*2*av);}}
  ps.put(p);entered++;pref.edit().putLong("lastSignal_"+name+"_"+side,bar).commit();
- }catch(Exception ignored){if(!pref.getString("engineNetError","").isEmpty())break;}
+ }catch(Exception e){pref.edit().putString("serviceError",name+": "+e.toString()).apply();if(!pref.getString("engineNetError","").isEmpty())break;}
  }
  if(analyzed==0)lastScan=0;
  s.put("marketSnapshot",snapshot);s.put("diagAnalyzed",analyzed);s.put("diagTrend",trends);s.put("diagRsi",signals);s.put("diagEligible",eligible);s.put("diagEntered",entered);s.put("diagTime",now);s.put("lastScan",now);
