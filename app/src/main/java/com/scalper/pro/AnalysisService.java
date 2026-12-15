@@ -18,12 +18,30 @@ public class AnalysisService extends Service {
  @Override public void onCreate(){super.onCreate();
  if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"V0.84 MACD 모의투자 자동운영",NotificationManager.IMPORTANCE_LOW);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}
  Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
- b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.84 MACD TREND").setContentText("모의투자 자동 진입·청산 감시 · 실제 주문 없음").setOngoing(true);
+ b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.84.1 NETWORK FIX").setContentText("모의투자 자동 진입·청산 감시 · 실제 주문 없음").setOngoing(true);
  Intent open=new Intent(this,MainActivity.class);PendingIntent tap=PendingIntent.getActivity(this,721,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.setContentIntent(tap);
  startForeground(721,b.build());
  timer.scheduleWithFixedDelay(()->{if(!busy){busy=true;try{tick();}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}finally{busy=false;}}},0,15,TimeUnit.SECONDS);
  }
- String get(String url)throws Exception{HttpURLConnection c=(HttpURLConnection)new URL("https://fapi.binance.com"+url).openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);try{if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());ByteArrayOutputStream b=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);}return b.toString("UTF-8");}finally{c.disconnect();}}
+ String get(String url) throws Exception {
+   IOException last=null;
+   for(int attempt=0;attempt<4;attempt++){
+     HttpURLConnection c=null;
+     try{
+       c=(HttpURLConnection)new URL("https://fapi.binance.com"+url).openConnection();
+       c.setConnectTimeout(10000);c.setReadTimeout(10000);
+       c.setUseCaches(false);c.setRequestProperty("Connection","close");
+       int status=c.getResponseCode();
+       if(status!=200){if(status<500 || status==501)throw new IllegalStateException("HTTP "+status);throw new IOException("HTTP "+status);}
+       ByteArrayOutputStream b=new ByteArrayOutputStream();
+       try(InputStream in=c.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);}
+       return b.toString("UTF-8");
+     }catch(IOException e){last=e;}
+     finally{if(c!=null)c.disconnect();}
+     if(attempt<3)try{Thread.sleep(new long[]{1000,3000,5000}[attempt]);}catch(InterruptedException e){Thread.currentThread().interrupt();throw e;}
+   }
+   throw last;
+ }
  JSONArray candles(String name,String tf,int count)throws Exception{return new JSONArray(get("/fapi/v1/klines?symbol="+name+"&interval="+tf+"&limit="+count));}
  double[] closes(JSONArray a)throws Exception{double[] x=new double[a.length()-1];for(int i=0;i<x.length;i++)x[i]=a.getJSONArray(i).getDouble(4);return x;}
  double[] ema(double[] x,int n){double[] y=new double[x.length];if(x.length==0)return y;y[0]=x[0];double k=2.0/(n+1);for(int i=1;i<x.length;i++)y[i]=y[i-1]+k*(x[i]-y[i-1]);return y;}
