@@ -1,5 +1,4 @@
 package com.scalper.pro;
-
 import android.app.*;
 import android.content.*;
 import android.os.*;
@@ -9,57 +8,110 @@ import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Foreground monitoring for PAPER positions only. No live exchange orders. */
+/** V0.84 single-writer paper-trading engine, active in foreground service. */
 public class AnalysisService extends Service {
- static final String CHANNEL="paper_monitor";
+ static final String CHANNEL="v084_macd_engine",PREF="v071";
+ static final String[] WATCH={"BTCUSDT","ETHUSDT","XRPUSDT","SOLUSDT","BNBUSDT","DOGEUSDT","ADAUSDT","LINKUSDT","AVAXUSDT","LTCUSDT","TRXUSDT","XLMUSDT"};
  final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
  volatile boolean busy=false;
+ long lastScan=0;
  @Override public void onCreate(){super.onCreate();
-  if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"모의투자 백그라운드 모니터링",NotificationManager.IMPORTANCE_LOW);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}
-  Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-  b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.81 RED").setContentText("모의 포지션 감시 중 · 실제 주문 없음").setOngoing(true); Intent open=new Intent(this,MainActivity.class);open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);PendingIntent tap=PendingIntent.getActivity(this,721,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.setContentIntent(tap);
-  startForeground(721,b.build());
-  timer.scheduleWithFixedDelay(()->{if(!busy){busy=true;try{monitor();}catch(Exception e){getSharedPreferences("v071",0).edit().putString("serviceError",e.toString()).apply();}finally{busy=false;}}},0,5,TimeUnit.SECONDS);
+ if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"V0.84 MACD 모의투자 자동운영",NotificationManager.IMPORTANCE_LOW);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}
+ Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
+ b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.84 MACD TREND").setContentText("모의투자 자동 진입·청산 감시 · 실제 주문 없음").setOngoing(true);
+ Intent open=new Intent(this,MainActivity.class);PendingIntent tap=PendingIntent.getActivity(this,721,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.setContentIntent(tap);
+ startForeground(721,b.build());
+ timer.scheduleWithFixedDelay(()->{if(!busy){busy=true;try{tick();}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}finally{busy=false;}}},0,15,TimeUnit.SECONDS);
  }
- String get(String url)throws Exception{HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);try{if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());ByteArrayOutputStream b=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);}return b.toString("UTF-8");}finally{c.disconnect();}}
- double lastConfirmedRsi(String symbol)throws Exception{JSONArray bars=new JSONArray(get("https://fapi.binance.com/fapi/v1/klines?symbol="+symbol+"&interval=1m&limit=40"));int n=bars.length()-1;if(n<16)return Double.NaN;double[] a=new double[n];for(int i=0;i<n;i++)a[i]=bars.getJSONArray(i).getDouble(4);double gain=0,loss=0;for(int i=1;i<=14;i++){double d=a[i]-a[i-1];gain+=Math.max(d,0);loss+=Math.max(-d,0);}gain/=14;loss/=14;for(int i=15;i<n;i++){double d=a[i]-a[i-1];gain=(gain*13+Math.max(d,0))/14;loss=(loss*13+Math.max(-d,0))/14;}return loss==0?(gain==0?50:100):100-100/(1+gain/loss);}
- void monitor()throws Exception{
-  android.content.SharedPreferences pref=getSharedPreferences("v071",0);
-  JSONObject state=new JSONObject(pref.getString("state","{}"));
-  if(!state.optBoolean("running",false)||state.optBoolean("systemStopped",false)){stopSelf();return;}
-  JSONArray positions=state.optJSONArray("positions");
-  if(positions==null||positions.length()==0){pref.edit().putLong("serviceHeartbeat",System.currentTimeMillis()).apply();return;}
-  JSONArray tickers=new JSONArray(get("https://fapi.binance.com/fapi/v1/ticker/price"));
-  HashMap<String,Double> marks=new HashMap<>();
-  for(int i=0;i<tickers.length();i++){JSONObject o=tickers.getJSONObject(i);marks.put(o.optString("symbol"),o.optDouble("price"));}
-  JSONArray remaining=new JSONArray(),trades=state.optJSONArray("trades");if(trades==null)trades=new JSONArray();
-  double cash=state.optDouble("cash",100),grossWins=state.optDouble("grossWins"),grossLosses=state.optDouble("grossLosses");
-  int closed=state.optInt("closed"),wins=state.optInt("wins"),lossStreak=state.optInt("lossStreak");
-  int leverage=Math.max(1,state.optInt("leverage",2));
-  boolean trailing=state.optBoolean("trailingEnabled",false);double trail=state.optDouble("trailingRoe",.008);
-  long cooldown=state.optLong("cooldownUntil",0);int rsiExitLong=state.optInt("rsiExitLong",75),rsiExitShort=state.optInt("rsiExitShort",25);boolean rsiEnabled=state.optBoolean("rsiExitEnabled",false);
-  for(int i=0;i<positions.length();i++){
-   JSONObject p=positions.getJSONObject(i);Double mark=marks.get(p.optString("n"));if(mark==null||mark<=0){remaining.put(p);continue;}
-   boolean isLong="LONG".equals(p.optString("s"));double entry=p.getDouble("e"),qty=p.getDouble("q");
-   double high=Math.max(p.optDouble("high",entry),mark),low=Math.min(p.optDouble("low",entry),mark);
-   double stop=p.getDouble("stop"),take=p.getDouble("take");
-   if(trailing){double t=isLong?high*(1-trail/leverage):low*(1+trail/leverage);stop=isLong?Math.max(stop,t):Math.min(stop,t);}
-   boolean hitStop=isLong?mark<=stop:mark>=stop,hitTake=isLong?mark>=take:mark<=take;
-   boolean hitRsi=false;long candleMinute=System.currentTimeMillis()/60000L-1; if(rsiEnabled&&!hitStop&&!hitTake&&System.currentTimeMillis()-p.optLong("entryTime",0)>=300000L&&p.optLong("lastRsiMinute",-1)<candleMinute){try{double rsi=lastConfirmedRsi(p.getString("n"));double estimatedExit=mark*(isLong?.9998:1.0002);double netEstimate=(estimatedExit-entry)*qty*(isLong?1:-1)-(entry+estimatedExit)*qty*.0005;hitRsi=netEstimate>0&&Double.isFinite(rsi)&&(isLong?rsi>=rsiExitLong:rsi<=rsiExitShort);p.put("lastRsiMinute",candleMinute);p.put("lastRsi",rsi);}catch(Exception ignored){}}if(!hitStop&&!hitTake&&!hitRsi){p.put("high",high);p.put("low",low);p.put("stop",stop);p.put("lastMarkTime",System.currentTimeMillis());remaining.put(p);continue;}
-   double exit=mark*(isLong?.9998:1.0002),gross=(exit-entry)*qty*(isLong?1:-1),fee=(entry+exit)*qty*.0005,net=gross-fee;
-   cash+=net;closed++;if(net>0){wins++;grossWins+=net;}else grossLosses+=-net;
-   if(hitStop){String key="ban_"+p.optString("n")+"_"+p.optString("s");int consecutive=pref.getInt("loss_"+p.optString("n")+"_"+p.optString("s"),0)+1;long delay=consecutive==1?300000L:consecutive==2?900000L:1800000L;pref.edit().putInt("loss_"+p.optString("n")+"_"+p.optString("s"),consecutive).putLong(key,System.currentTimeMillis()+delay).commit();lossStreak++;if(lossStreak>=4){cooldown=System.currentTimeMillis()+900000L;lossStreak=0;}}else {lossStreak=0;pref.edit().putInt("loss_"+p.optString("n")+"_"+p.optString("s"),0).commit();}
-   JSONObject trade=new JSONObject();trade.put("n",p.getString("n"));trade.put("s",p.getString("s"));trade.put("r",hitStop?"백그라운드 모의손절":hitTake?"백그라운드 모의익절":"백그라운드 RSI 청산");trade.put("p",net);trade.put("roe",net/p.getDouble("m"));trade.put("e",entry);trade.put("x",exit);trade.put("time",System.currentTimeMillis());trade.put("entryTime",p.optLong("entryTime",0));trade.put("target",hitStop?stop:hitTake?take:mark);trade.put("slippage",(isLong?mark-exit:exit-mark)/mark*100);trade.put("markTime",System.currentTimeMillis());if(p.has("lastRsi")&&Double.isFinite(p.optDouble("lastRsi")))trade.put("rsi",p.optDouble("lastRsi"));trade.put("targetGapRoe",Math.abs(mark-(hitStop?stop:take))/entry*leverage*100);
-   JSONArray updated=new JSONArray();updated.put(trade);for(int j=0;j<Math.min(trades.length(),499);j++)updated.put(trades.get(j));trades=updated;
-  }
-  state.put("positions",remaining);state.put("trades",trades);state.put("cash",cash);state.put("closed",closed);state.put("wins",wins);state.put("grossWins",grossWins);state.put("grossLosses",grossLosses);state.put("lossStreak",lossStreak);state.put("cooldownUntil",cooldown);
-  pref.edit().putString("state",state.toString()).putLong("serviceHeartbeat",System.currentTimeMillis()).commit();
+ String get(String url)throws Exception{HttpURLConnection c=(HttpURLConnection)new URL("https://fapi.binance.com"+url).openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);try{if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());ByteArrayOutputStream b=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);}return b.toString("UTF-8");}finally{c.disconnect();}}
+ JSONArray candles(String name,String tf,int count)throws Exception{return new JSONArray(get("/fapi/v1/klines?symbol="+name+"&interval="+tf+"&limit="+count));}
+ double[] closes(JSONArray a)throws Exception{double[] x=new double[a.length()-1];for(int i=0;i<x.length;i++)x[i]=a.getJSONArray(i).getDouble(4);return x;}
+ double[] ema(double[] x,int n){double[] y=new double[x.length];if(x.length==0)return y;y[0]=x[0];double k=2.0/(n+1);for(int i=1;i<x.length;i++)y[i]=y[i-1]+k*(x[i]-y[i-1]);return y;}
+ double[] dif(double[] x){double[] a=ema(x,12),b=ema(x,26),d=new double[x.length];for(int i=0;i<x.length;i++)d[i]=a[i]-b[i];return d;}
+ double atr(JSONArray k)throws Exception{int n=k.length()-1;if(n<15)return 0;double sum=0;for(int i=n-14;i<n;i++){JSONArray z=k.getJSONArray(i);double prev=k.getJSONArray(i-1).getDouble(4);sum+=Math.max(z.getDouble(2)-z.getDouble(3),Math.max(Math.abs(z.getDouble(2)-prev),Math.abs(z.getDouble(3)-prev)));}return sum/14;}
+ double ticker(String name)throws Exception{double x=new JSONObject(get("/fapi/v1/ticker/price?symbol="+name)).getDouble("price");if(!Double.isFinite(x)||x<=0)throw new IOException("bad ticker");return x;}
+ long kstDay(long now){Calendar c=Calendar.getInstance(TimeZone.getTimeZone("Asia/Seoul"));c.setTimeInMillis(now);c.set(Calendar.HOUR_OF_DAY,9);c.set(Calendar.MINUTE,0);c.set(Calendar.SECOND,0);c.set(Calendar.MILLISECOND,0);if(c.getTimeInMillis()>now)c.add(Calendar.DATE,-1);return c.getTimeInMillis();}
+ double equity(JSONObject s,JSONArray positions){double eq=s.optDouble("cash",100);for(int i=0;i<positions.length();i++){JSONObject p=positions.optJSONObject(i);if(p!=null)eq+=p.optDouble("unrealized",0);}return eq;}
+ void tick()throws Exception{
+ android.content.SharedPreferences pref=getSharedPreferences(PREF,0);
+ JSONObject s=new JSONObject(pref.getString("state","{}"));
+ if(!s.optBoolean("running",false)||s.optBoolean("systemStopped",false)){stopSelf();return;}
+ long now=System.currentTimeMillis();
+ JSONArray ps=s.optJSONArray("positions");if(ps==null)ps=new JSONArray();
+ JSONArray trades=s.optJSONArray("trades");if(trades==null)trades=new JSONArray();
+ int lev=Math.max(1,s.optInt("leverage",2));
+ double stopRoe=s.optDouble("stopRoe",.015),act=s.optDouble("trailingActivation",.04),give=s.optDouble("trailingRoe",.02);
+ boolean trailing=s.optBoolean("trailingEnabled",true),atrOn=s.optBoolean("atrEnabled",false);
+ double cash=s.optDouble("cash",100),grossWins=s.optDouble("grossWins"),grossLosses=s.optDouble("grossLosses");
+ int closed=s.optInt("closed"),wins=s.optInt("wins"),lossStreak=s.optInt("lossStreak");
+ long cooldown=s.optLong("cooldownUntil",0);
+ JSONArray remaining=new JSONArray();
+ // Live ticker risk checks and provisional 5m MACD on last confirmed 1m close.
+ for(int i=0;i<ps.length();i++){
+ JSONObject p=ps.getJSONObject(i);String name=p.getString("n");double mark;
+ try{mark=ticker(name);}catch(Exception e){remaining.put(p);continue;}
+ boolean isLong="LONG".equals(p.optString("s"));double dir=isLong?1:-1,entry=p.getDouble("e"),qty=p.getDouble("q"),margin=p.getDouble("m");
+ double roe=dir*(mark-entry)/entry*lev,peak=Math.max(p.optDouble("peakRoe",0),roe);
+ boolean armed=p.optBoolean("trailArmed",false)||(trailing&&peak>=act);
+ p.put("peakRoe",peak);p.put("trailArmed",armed);p.put("high",Math.max(p.optDouble("high",entry),mark));p.put("low",Math.min(p.optDouble("low",entry),mark));p.put("lastMarkTime",now);p.put("unrealized",(mark-entry)*qty*dir);
+ String reason=null;
+ if(roe<=-stopRoe)reason="비상손절";
+ else if(trailing&&armed&&roe<=peak-give)reason="수익보호 트레일링";
+ else if(atrOn&&p.optDouble("take",0)>0&&(isLong?mark>=p.optDouble("take"):mark<=p.optDouble("take")))reason="ATR 익절";
+ if(reason==null)try{
+ JSONArray m1=candles(name,"1m",3);int li=m1.length()-2;long bar=m1.getJSONArray(li).getLong(0);
+ if(bar>p.optLong("lastExitBar",0)){
+ JSONArray m5=candles(name,"5m",130);double[] x=closes(m5);x=Arrays.copyOf(x,x.length+1);x[x.length-1]=m1.getJSONArray(li).getDouble(4);
+ double[] d=dif(x),sig=ema(d,9);int n=x.length-1;
+ double oldD=p.optDouble("prevExitDif",Double.NaN),oldS=p.optDouble("prevExitDea",Double.NaN);
+ boolean opposite=isLong?(Double.isFinite(oldD)&&oldD>=oldS&&d[n]<sig[n]):(Double.isFinite(oldD)&&oldD<=oldS&&d[n]>sig[n]);
+ boolean zero=isLong?(Double.isFinite(oldD)&&oldD>=0&&d[n]<0):(Double.isFinite(oldD)&&oldD<=0&&d[n]>0);
+ if((opposite&&(isLong?d[n]<0:d[n]>0))||zero)reason=opposite?"MACD 반대 교차":"MACD 0선 이탈";
+ p.put("lastExitBar",bar);p.put("prevExitDif",d[n]);p.put("prevExitDea",sig[n]);
+ }
+ }catch(Exception ignored){}
+ if(reason==null){remaining.put(p);continue;}
+ double exit=mark*(isLong?.9998:1.0002),net=(exit-entry)*qty*dir-(entry+exit)*qty*.0005;
+ cash+=net;closed++;if(net>0){wins++;grossWins+=net;}else grossLosses+=-net;
+ if(reason.contains("손절")){int count=pref.getInt("loss_"+name+"_"+p.optString("s"),0)+1;long delay=count==1?300000:count==2?900000:1800000;pref.edit().putInt("loss_"+name+"_"+p.optString("s"),count).putLong("ban_"+name+"_"+p.optString("s"),now+delay).commit();lossStreak++;if(lossStreak>=4){cooldown=now+900000;lossStreak=0;}}else{lossStreak=0;pref.edit().putInt("loss_"+name+"_"+p.optString("s"),0).commit();}
+ JSONObject t=new JSONObject();t.put("n",name);t.put("s",p.optString("s"));t.put("r",reason);t.put("p",net);t.put("roe",net/margin);t.put("e",entry);t.put("x",exit);t.put("time",now);t.put("entryTime",p.optLong("entryTime"));t.put("target",mark);t.put("slippage",.02);
+ JSONArray next=new JSONArray();next.put(t);for(int j=0;j<Math.min(499,trades.length());j++)next.put(trades.get(j));trades=next;
+ }
+ ps=remaining;
+ s.put("cash",cash);s.put("closed",closed);s.put("wins",wins);s.put("grossWins",grossWins);s.put("grossLosses",grossLosses);s.put("lossStreak",lossStreak);s.put("cooldownUntil",cooldown);
+ long day=kstDay(now);if(s.optLong("dayStart",0)!=day){s.put("dayStart",day);s.put("dayStartEquity",equity(s,ps));s.put("blockedUntil",0);}
+ if(s.optDouble("dayStartEquity",100)>0&&equity(s,ps)<=s.optDouble("dayStartEquity")*.9)s.put("blockedUntil",day+86400000L);
+ long reset=s.optLong("lastEngineReset",0);if(reset==0||now-reset>=21600000L){s.put("lastEngineReset",now);s.put("engineResetCount",s.optInt("engineResetCount",0)+1);}
+ if(now-lastScan>=60000){
+ lastScan=now;
+ JSONArray snapshot=new JSONArray();int analyzed=0,signals=0,eligible=0,entered=0,trends=0;
+ for(String name:WATCH){
+ try{
+ JSONArray k5=candles(name,"5m",130),k15=candles(name,"15m",75);
+ double[] x=closes(k5),t=closes(k15);int n=x.length-1,nt=t.length-1;if(n<70||nt<50)continue;
+ double[] e20=ema(x,20),e50=ema(x,50),t20=ema(t,20),t50=ema(t,50),d=dif(x),sig=ema(d,9);
+ boolean up=e20[n]>e50[n]&&t20[nt]>t50[nt],down=e20[n]<e50[n]&&t20[nt]<t50[nt];
+ boolean gold=d[n-1]<=sig[n-1]&&d[n]>sig[n],dead=d[n-1]>=sig[n-1]&&d[n]<sig[n];
+ String side=up&&gold?"LONG":down&&dead?"SHORT":"관망";if(up||down)trends++;if(!"관망".equals(side))signals++;
+ long bar=k5.getJSONArray(n).getLong(0);
+ JSONObject c=new JSONObject();c.put("name",name);c.put("price",x[n]);c.put("change",100*(x[n]/x[n-1]-1));c.put("rsi",50);c.put("slope30",e20[n]-e50[n]);c.put("slope60",t20[nt]-t50[nt]);c.put("why","MACD "+(gold?"골든":dead?"데드":"대기")+" · EMA "+(up?"상승":down?"하락":"불일치"));snapshot.put(c);analyzed++;
+ if("관망".equals(side)||!s.optBoolean("allowEntries",true)||now<cooldown||now<s.optLong("blockedUntil",0)||ps.length()>=s.optInt("maxPositions",4))continue;
+ boolean duplicate=false;double used=0;for(int j=0;j<ps.length();j++){JSONObject p=ps.getJSONObject(j);used+=p.optDouble("m");if(name.equals(p.optString("n")))duplicate=true;}
+ if(duplicate||now<pref.getLong("ban_"+name+"_"+side,0)||bar<=pref.getLong("lastSignal_"+name+"_"+side,-1))continue;
+ eligible++;double eq=equity(s,ps),margin=Math.min(eq*s.optDouble("perMargin",.2),Math.max(0,eq*s.optDouble("totalMargin",.8)-used));if(margin<1||cash<=0)continue;
+ double mark=ticker(name),entry=mark*("LONG".equals(side)?1.0002:.9998),qty=margin*lev/entry,dir="LONG".equals(side)?1:-1;
+ JSONObject p=new JSONObject();p.put("n",name);p.put("s",side);p.put("e",entry);p.put("q",qty);p.put("m",margin);p.put("entryTime",now);p.put("high",entry);p.put("low",entry);p.put("peakRoe",0);p.put("trailArmed",false);p.put("stop",entry*(1-dir*stopRoe/lev));p.put("take",0);
+ if(atrOn){double av=atr(k5);if(av>0){p.put("stop",dir>0?Math.max(p.getDouble("stop"),entry-s.optDouble("atrMult",2)*av):Math.min(p.getDouble("stop"),entry+s.optDouble("atrMult",2)*av));p.put("take",entry+dir*s.optDouble("atrMult",2)*2*av);}}
+ ps.put(p);entered++;pref.edit().putLong("lastSignal_"+name+"_"+side,bar).commit();
+ }catch(Exception ignored){}
+ }
+ s.put("marketSnapshot",snapshot);s.put("diagAnalyzed",analyzed);s.put("diagTrend",trends);s.put("diagRsi",signals);s.put("diagEligible",eligible);s.put("diagEntered",entered);s.put("diagTime",now);s.put("lastScan",now);
+ }
+ s.put("positions",ps);s.put("trades",trades);
+ pref.edit().putString("state",s.toString()).putLong("serviceHeartbeat",now).commit();
  }
  @Override public int onStartCommand(Intent intent,int flags,int startId){return START_STICKY;}
- @Override public void onTimeout(int startId,int fgsType){
-  getSharedPreferences("v071",0).edit().putString("serviceError","Android foreground service time limit reached; stopped safely").apply();
-  stopSelf();
- }
+ @Override public void onTimeout(int startId,int fgsType){getSharedPreferences(PREF,0).edit().putString("serviceError","Android dataSync foreground service time limit reached").apply();stopSelf();}
  @Override public void onDestroy(){timer.shutdownNow();super.onDestroy();}
- @Override public IBinder onBind(Intent intent){return null;}
+ @Override public IBinder onBind(Intent i){return null;}
 }
