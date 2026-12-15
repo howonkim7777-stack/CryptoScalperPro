@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
    IOException last=null;
    for(int attempt=0;attempt<4;attempt++){
      HttpURLConnection c=null;
+     getSharedPreferences("v071",0).edit().putInt("chartRetry",attempt).apply();
      try{
        c=(HttpURLConnection)new URL("https://fapi.binance.com"+path).openConnection();
        c.setConnectTimeout(10000);c.setReadTimeout(10000);
@@ -45,12 +46,13 @@ public class MainActivity extends Activity {
        if(status!=200){if(status<500 || status==501)throw new IllegalStateException("HTTP "+status);throw new IOException("HTTP "+status);}
        ByteArrayOutputStream b=new ByteArrayOutputStream();
        try(InputStream in=c.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);}
+       getSharedPreferences("v071",0).edit().putLong("chartLastOk",System.currentTimeMillis()).putString("chartNetError","").putInt("chartRetry",0).apply();
        return b.toString("UTF-8");
-     }catch(IOException e){last=e;}
+     }catch(IOException e){last=e;getSharedPreferences("v071",0).edit().putString("chartNetError",e instanceof java.net.UnknownHostException?"DNS 오류":e.getClass().getSimpleName()).apply();}
      finally{if(c!=null)c.disconnect();}
      if(attempt<3)try{Thread.sleep(new long[]{1000,3000,5000}[attempt]);}catch(InterruptedException e){Thread.currentThread().interrupt();throw e;}
    }
-   throw last;
+   getSharedPreferences("v071",0).edit().putInt("chartRetry",-1).apply();throw last;
  }
  JSONArray candles(String s,String interval,int limit)throws Exception{return new JSONArray(get("/fapi/v1/klines?symbol="+s+"&interval="+interval+"&limit="+limit));}
  double[] closes(JSONArray a,boolean excludeLast)throws Exception{int n=a.length()-(excludeLast?1:0);double[] v=new double[n];for(int i=0;i<n;i++)v[i]=a.getJSONArray(i).getDouble(4);return v;}
@@ -171,7 +173,23 @@ public class MainActivity extends Activity {
  void btn(LinearLayout row,String label,Runnable f){Button b=new Button(this);b.setAllCaps(false);b.setTextSize(13);b.setText(label);b.setTextColor(FG);android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(label.startsWith("●")?0xff087f70:0xff30425c);bg.setCornerRadius(18f*getResources().getDisplayMetrics().density);b.setBackground(bg);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(4,4,4,4);LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,56,1f);bp.setMargins(5,5,5,5);row.addView(b,bp);b.setOnClickListener(v->f.run());}
  void title(String s){TextView t=text(s,17,GREEN);t.setBackgroundColor(PANEL);content.addView(t);}
  void render(){if(destroyed)return;root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);root.setOnApplyWindowInsetsListener((view,insets)->{int top=insets.getSystemWindowInsetTop(),bottom=insets.getSystemWindowInsetBottom();view.setPadding(0,top,0,bottom);return insets;});setContentView(root);root.requestApplyInsets();root.addView(text("SCALPER / PRO   V0.84.1 NETWORK FIX",25,RED));root.addView(text("모의 Binance Futures · "+(running?"분석 중":"분석 중지")+" · "+message,11,DIM));ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));content=new LinearLayout(this);content.setPadding(8,2,8,2);content.setOrientation(LinearLayout.VERTICAL);scroll.setFillViewport(true);scroll.addView(content,new android.widget.ScrollView.LayoutParams(-1,-2));switch(page){case "홈":home();break;case "차트":chart();break;case "시장":scanner();break;case "기록":records();break;default:settings();}nav=new LinearLayout(this);nav.setOrientation(LinearLayout.HORIZONTAL);nav.setBackgroundColor(PANEL);nav.setMinimumHeight(60);root.addView(nav,new LinearLayout.LayoutParams(-1,60));for(String s:new String[]{"홈","차트","시장","기록","설정"}){TextView v=text(s,12,page.equals(s)?GREEN:FG);v.setGravity(Gravity.CENTER);nav.addView(v,new LinearLayout.LayoutParams(0,60,1));v.setOnClickListener(w->{page=s;render();});}}
- void home(){title("PAPER TRADING · 계좌 현황");double eq=equity();LinearLayout accountCard=new LinearLayout(this);accountCard.setOrientation(LinearLayout.VERTICAL);accountCard.setPadding(14,16,14,16);android.graphics.drawable.GradientDrawable accountBg=new android.graphics.drawable.GradientDrawable();accountBg.setColor(PANEL);accountBg.setCornerRadius(22f*getResources().getDisplayMetrics().density);accountCard.setBackground(accountBg);content.addView(accountCard,new LinearLayout.LayoutParams(-1,-2));accountCard.addView(text(fmt(eq)+" USDT",29,FG));content.addView(text("누적 "+pct((eq-initialEquity)/initialEquity)+" · 거래 "+closed+"회 · 승률 "+(closed==0?"--":fmt(wins*100.0/closed)+"%"),13,eq>=initialEquity?GREEN:RED));content.addView(text("잔액 "+fmt(cash)+" · 보유 "+held.size()+"/"+maxPositions+" · 증거금 "+fmt(usedMargin())+" · MDD "+pct(maxDrawdown),13,DIM));content.addView(text("PF "+(grossLosses==0?"--":fmt(grossWins/grossLosses))+" · 09시 기준 "+fmt(dayStartEquity)+" · "+(running?"자동분석 실행 중":"분석 정지"),13,DIM));LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);actions.setMinimumWidth(getResources().getDisplayMetrics().widthPixels-16);content.addView(actions,new LinearLayout.LayoutParams(-1,68));btn(actions,running?"분석 중지":"시작",()->{running=!running;if(running){systemStopped=false;allowEntries=true;}else autoOperate=false;save();syncMonitor();render();});btn(actions,allowEntries?"진입 중지":"진입 재개",()->{allowEntries=!allowEntries;if(allowEntries){running=true;systemStopped=false;}save();syncMonitor();render();});content.addView(text("실시간 데이터 · "+message+" · 신규진입 "+(allowEntries?"허용":"중지"),12,DIM));content.addView(text("마지막 분석 "+(lastScan==0?"기록 없음":stamp(lastScan))+" · "+(running?"분석 실행 설정":"분석 중지 설정")+" · 백그라운드 포지션 감시 시각 "+(getSharedPreferences("v071",0).getLong("serviceHeartbeat",0)==0?"없음":stamp(getSharedPreferences("v071",0).getLong("serviceHeartbeat",0)))+"",12,DIM));
+ void networkPanel(){
+ android.content.SharedPreferences p=getSharedPreferences("v071",0);
+ long ok=p.getLong("engineLastOk",0);
+ String err=p.getString("engineNetError","");
+ int retry=p.getInt("engineRetry",0);
+ android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+ android.net.NetworkCapabilities cap=cm.getNetworkCapabilities(cm.getActiveNetwork());
+ String link=cap==null?"연결 없음":cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)?"모바일 연결":cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)?"Wi-Fi 연결":"네트워크 연결";
+ title("네트워크 연결 상태");
+ content.addView(text("모바일 네트워크 · "+link,12,cap==null?RED:GREEN));
+ boolean fresh=ok>0&&System.currentTimeMillis()-ok<120000;
+ content.addView(text("바이낸스 API · "+(!err.isEmpty()?err:fresh?"정상":"수신 대기"),12,!err.isEmpty()?RED:fresh?GREEN:DIM));
+ content.addView(text("자동 재접속 · "+(retry<0?"다음 분석 대기":retry>0?retry+"/3회 시도 중":"대기"),12,retry!=0?0xffe6b85c:DIM));
+ content.addView(text("마지막 정상 수신 · "+(ok==0?"없음":stamp(ok)),12,DIM));
+ if(!err.isEmpty()||!fresh)content.addView(text("최신 데이터 확인 전 진입 보류 · 통신 복구 대기",12,RED));
+ }
+ void home(){networkPanel();title("PAPER TRADING · 계좌 현황");double eq=equity();LinearLayout accountCard=new LinearLayout(this);accountCard.setOrientation(LinearLayout.VERTICAL);accountCard.setPadding(14,16,14,16);android.graphics.drawable.GradientDrawable accountBg=new android.graphics.drawable.GradientDrawable();accountBg.setColor(PANEL);accountBg.setCornerRadius(22f*getResources().getDisplayMetrics().density);accountCard.setBackground(accountBg);content.addView(accountCard,new LinearLayout.LayoutParams(-1,-2));accountCard.addView(text(fmt(eq)+" USDT",29,FG));content.addView(text("누적 "+pct((eq-initialEquity)/initialEquity)+" · 거래 "+closed+"회 · 승률 "+(closed==0?"--":fmt(wins*100.0/closed)+"%"),13,eq>=initialEquity?GREEN:RED));content.addView(text("잔액 "+fmt(cash)+" · 보유 "+held.size()+"/"+maxPositions+" · 증거금 "+fmt(usedMargin())+" · MDD "+pct(maxDrawdown),13,DIM));content.addView(text("PF "+(grossLosses==0?"--":fmt(grossWins/grossLosses))+" · 09시 기준 "+fmt(dayStartEquity)+" · "+(running?"자동분석 실행 중":"분석 정지"),13,DIM));LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);actions.setMinimumWidth(getResources().getDisplayMetrics().widthPixels-16);content.addView(actions,new LinearLayout.LayoutParams(-1,68));btn(actions,running?"분석 중지":"시작",()->{running=!running;if(running){systemStopped=false;allowEntries=true;}else autoOperate=false;save();syncMonitor();render();});btn(actions,allowEntries?"진입 중지":"진입 재개",()->{allowEntries=!allowEntries;if(allowEntries){running=true;systemStopped=false;}save();syncMonitor();render();});content.addView(text("실시간 데이터 · "+message+" · 신규진입 "+(allowEntries?"허용":"중지"),12,DIM));content.addView(text("마지막 분석 "+(lastScan==0?"기록 없음":stamp(lastScan))+" · "+(running?"분석 실행 설정":"분석 중지 설정")+" · 백그라운드 포지션 감시 시각 "+(getSharedPreferences("v071",0).getLong("serviceHeartbeat",0)==0?"없음":stamp(getSharedPreferences("v071",0).getLong("serviceHeartbeat",0)))+"",12,DIM));
  title("V0.84 MACD 진입 진단");
  content.addView(text(diagTime==0?"첫 분석 완료 후 표시":("분석 "+diagAnalyzed+"/12 · EMA 방향 일치 "+diagTrend+" · MACD 교차 진입 신호 "+diagRsi+" · 진입 가능 "+diagEligible+" · 모의진입 "+diagEntered),14,FG));
  content.addView(text("5분 확정 MACD 교차 + 5분/15분 EMA20/50 방향 일치 · RSI/거래량 추가 필터 없음",12,DIM));
