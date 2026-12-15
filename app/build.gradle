@@ -2,6 +2,6 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.scalper.pro'
     compileSdk 35
-    defaultConfig { applicationId 'com.scalper.pro.blue.v082'; minSdk 26; targetSdk 35; versionCode 820; versionName '0.82' }
+    defaultConfig { applicationId 'com.scalper.pro.hybrid.v083'; minSdk 26; targetSdk 35; versionCode 830; versionName '0.83' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
