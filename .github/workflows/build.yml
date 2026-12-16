@@ -58,8 +58,8 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           if [[ -z "$SIGNING_KEYSTORE_B64" || -z "$SIGNING_KEY_ALIAS" || -z "$SIGNING_STORE_PASSWORD" || -z "$SIGNING_KEY_PASSWORD" ]]; then
-            echo "::notice::Persistent signing not configured. This debug APK is NOT upgrade-safe across workflow runs."
-            exit 0
+            echo "::error::Persistent signing secrets are missing. Refusing to publish an APK with an ephemeral signature."
+            exit 1
           fi
           umask 077
           keystore="$RUNNER_TEMP/scalper-signing.jks"
