@@ -49,6 +49,30 @@ jobs:
       - name: Check lint and assemble debug APK
         run: gradle --no-daemon --stacktrace :app:lintDebug :app:assembleDebug
 
+      - name: Sign APK with persistent private key when configured
+        shell: bash
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$SIGNING_KEYSTORE_B64" || -z "$SIGNING_KEY_ALIAS" || -z "$SIGNING_STORE_PASSWORD" || -z "$SIGNING_KEY_PASSWORD" ]]; then
+            echo "::notice::Persistent signing not configured. This debug APK is NOT upgrade-safe across workflow runs."
+            exit 0
+          fi
+          umask 077
+          keystore="$RUNNER_TEMP/scalper-signing.jks"
+          printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode > "$keystore"
+          export SIGNING_STORE_PASSWORD SIGNING_KEY_PASSWORD
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+            --ks "$keystore" --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD \
+            --out "$RUNNER_TEMP/app-signed.apk" app/build/outputs/apk/debug/app-debug.apk
+          mv "$RUNNER_TEMP/app-signed.apk" app/build/outputs/apk/debug/app-debug.apk
+          rm -f "$keystore"
+          echo "::notice::APK signed using persistent keystore secrets."
+
       - name: Verify APK signature
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
 
