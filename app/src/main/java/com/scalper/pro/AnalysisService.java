@@ -16,9 +16,9 @@ public class AnalysisService extends Service {
  volatile boolean busy=false;
  long lastScan=0;
  @Override public void onCreate(){super.onCreate();
- if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"V0.84 MACD 모의투자 자동운영",NotificationManager.IMPORTANCE_LOW);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}
+ if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"V0.85 BLUE 모의투자 자동운영",NotificationManager.IMPORTANCE_LOW);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}
  Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
- b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.85 BLUE.1 NETWORK FIX").setContentText("모의투자 자동 진입·청산 감시 · 실제 주문 없음").setOngoing(true);
+ b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.85 BLUE").setContentText("모의투자 자동 진입·청산 감시 · 실제 주문 없음").setOngoing(true);
  Intent open=new Intent(this,MainActivity.class);PendingIntent tap=PendingIntent.getActivity(this,721,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.setContentIntent(tap);
  startForeground(721,b.build());
  timer.scheduleWithFixedDelay(()->{if(!busy){busy=true;try{tick();}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}finally{busy=false;}}},0,15,TimeUnit.SECONDS);
@@ -62,6 +62,9 @@ public class AnalysisService extends Service {
  JSONArray ps=s.optJSONArray("positions");if(ps==null)ps=new JSONArray();
  JSONArray trades=s.optJSONArray("trades");if(trades==null)trades=new JSONArray();
  int lev=Math.max(1,s.optInt("leverage",2));
+ boolean fixedTp=s.optBoolean("fixedTpEnabled",false),fixedSl=s.optBoolean("fixedSlEnabled",false);
+ double fixedTpRoe=Math.max(.001,Math.min(.10,s.optDouble("fixedTpRoe",.02))),fixedSlRoe=Math.max(.001,Math.min(.05,s.optDouble("fixedSlRoe",.015)));
+ boolean emaExit=s.optBoolean("emaExitEnabled",false);
  double stopRoe=s.optDouble("stopRoe",.015),act=s.optDouble("trailingActivation",.04),give=s.optDouble("trailingRoe",.02);
  boolean trailing=s.optBoolean("trailingEnabled",true),atrOn=s.optBoolean("atrEnabled",false);
  double cash=s.optDouble("cash",100),grossWins=s.optDouble("grossWins",0),grossLosses=s.optDouble("grossLosses",0);
@@ -73,13 +76,20 @@ public class AnalysisService extends Service {
  JSONObject p=ps.getJSONObject(i);String name=p.getString("n");double mark;
  try{mark=ticker(name);}catch(Exception e){remaining.put(p);continue;}
  boolean isLong="LONG".equals(p.optString("s"));double dir=isLong?1:-1,entry=p.getDouble("e"),qty=p.getDouble("q"),margin=p.getDouble("m");
- double roe=dir*(mark-entry)/entry*lev,peak=Math.max(p.optDouble("peakRoe",0),roe);
+ int entryLev=Math.max(1,p.optInt("entryLeverage",lev));
+ double roe=dir*(mark-entry)/entry*entryLev,peak=Math.max(p.optDouble("peakRoe",0),roe);
  boolean armed=p.optBoolean("trailArmed",false)||(trailing&&peak>=act);
  p.put("peakRoe",peak);p.put("trailArmed",armed);p.put("high",Math.max(p.optDouble("high",entry),mark));p.put("low",Math.min(p.optDouble("low",entry),mark));p.put("lastMarkTime",now);p.put("unrealized",(mark-entry)*qty*dir);
  String reason=null;
  if(roe<=-stopRoe)reason="비상손절";
+ else if(fixedSl&&roe<=-fixedSlRoe)reason="고정 ROE 손절";
+ else if(fixedTp&&roe>=fixedTpRoe)reason="고정 ROE 익절";
  else if(trailing&&armed&&roe<=peak-give)reason="수익보호 트레일링";
  else if(atrOn&&p.optDouble("take",0)>0&&(isLong?mark>=p.optDouble("take"):mark<=p.optDouble("take")))reason="ATR 익절";
+ if(reason==null&&emaExit)try{
+ JSONArray bars=candles(name,"5m",35);double[] xx=closes(bars),e7=ema(xx,7),e20=ema(xx,20);int z=xx.length-1;
+ if(z>=1&&(isLong?(e7[z-1]>=e20[z-1]&&e7[z]<e20[z]):(e7[z-1]<=e20[z-1]&&e7[z]>e20[z])))reason="EMA7/20 반대 교차";
+ }catch(Exception ignored){}
  if(reason==null)try{
  JSONArray m1=candles(name,"1m",3);int li=m1.length()-2;long bar=m1.getJSONArray(li).getLong(0);
  if(bar>p.optLong("lastExitBar",0)){
@@ -120,17 +130,19 @@ public class AnalysisService extends Service {
  c.put("slope30",e20[n]-e50[n]);c.put("slope60",t20[nt]-t50[nt]);
  c.put("e5_20",100*(e20[n]-e20[n-1])/e20[n-1]);c.put("e5_50",100*(e50[n]-e50[n-1])/e50[n-1]);
  c.put("e15_20",100*(t20[nt]-t20[nt-1])/t20[nt-1]);c.put("e15_50",100*(t50[nt]-t50[nt-1])/t50[nt-1]);
+ double[] ma99=ema(x,99),e7=ema(x,7),t7=ema(t,7),t99=ema(t,99);
+ c.put("ema7_5",e7[n]);c.put("ema99_5",ma99[n]);c.put("ema7_15",t7[nt]);c.put("ema99_15",t99[nt]);c.put("ma99Gap",100*(x[n]-ma99[n])/ma99[n]);
  c.put("dif",d[n]);c.put("dea",sig[n]);c.put("macdHist",d[n]-sig[n]);c.put("signal",side);c.put("updated",now);
  c.put("longScore",(up?2:0)+(gold?2:0));c.put("shortScore",(down?2:0)+(dead?2:0));
  c.put("why","MACD "+(gold?"골든":dead?"데드":"대기")+" · EMA 배열 "+(up?"상승":down?"하락":"혼합"));
  try{JSONArray vol=candles(name,"5m",24);int v=vol.length()-1;double sum=0;for(int z=v-20;z<v;z++)sum+=vol.getJSONArray(z).getDouble(5);double current=vol.getJSONArray(v).getDouble(5);c.put("volume",current);c.put("volumeRatio",sum>0?current/(sum/20):0);}catch(Exception ignored){c.put("volumeRatio",-1);}
  snapshot.put(c);analyzed++;
- if("관망".equals(side)||!s.optBoolean("allowEntries",true)||now<cooldown||now<s.optLong("blockedUntil",0)||ps.length()>=s.optInt("maxPositions",4))continue;
+ if(pref.getBoolean("lock_"+name,false)||"관망".equals(side)||!s.optBoolean("allowEntries",true)||now<cooldown||now<s.optLong("blockedUntil",0)||ps.length()>=s.optInt("maxPositions",4))continue;
  boolean duplicate=false;double used=0;for(int j=0;j<ps.length();j++){JSONObject p=ps.getJSONObject(j);used+=p.optDouble("m");if(name.equals(p.optString("n")))duplicate=true;}
  if(duplicate||now<pref.getLong("ban_"+name+"_"+side,0)||bar<=pref.getLong("lastSignal_"+name+"_"+side,-1))continue;
  eligible++;double eq=equity(s,ps),margin=Math.min(eq*s.optDouble("perMargin",.2),Math.max(0,eq*s.optDouble("totalMargin",.8)-used));if(margin<1||cash<=0)continue;
  double mark=ticker(name),entry=mark*("LONG".equals(side)?1.0002:.9998),qty=margin*lev/entry,dir="LONG".equals(side)?1:-1;
- JSONObject p=new JSONObject();p.put("n",name);p.put("s",side);p.put("e",entry);p.put("q",qty);p.put("m",margin);p.put("entryTime",now);p.put("origin","AUTO");p.put("high",entry);p.put("low",entry);p.put("peakRoe",0);p.put("trailArmed",false);p.put("stop",entry*(1-dir*stopRoe/lev));p.put("take",0);
+ JSONObject p=new JSONObject();p.put("n",name);p.put("s",side);p.put("e",entry);p.put("q",qty);p.put("m",margin);p.put("entryTime",now);p.put("origin","AUTO");p.put("entryLeverage",lev);p.put("high",entry);p.put("low",entry);p.put("peakRoe",0);p.put("trailArmed",false);p.put("stop",entry*(1-dir*stopRoe/lev));p.put("take",0);
  if(atrOn){double av=atr(k5);if(av>0){p.put("stop",dir>0?Math.max(p.getDouble("stop"),entry-s.optDouble("atrMult",2)*av):Math.min(p.getDouble("stop"),entry+s.optDouble("atrMult",2)*av));p.put("take",entry+dir*s.optDouble("atrMult",2)*2*av);}}
  ps.put(p);entered++;pref.edit().putLong("lastSignal_"+name+"_"+side,bar).commit();
  }catch(Exception e){pref.edit().putString("serviceError",name+": "+e.toString()).apply();if(!pref.getString("engineNetError","").isEmpty())break;}
@@ -143,6 +155,7 @@ public class AnalysisService extends Service {
  if(!req.isEmpty()){pref.edit().remove("manualRequest").commit();
  try{JSONObject q=new JSONObject(req);String name=q.getString("name"),side=q.getString("side");
  if(!s.optBoolean("running",false)||s.optBoolean("systemStopped",false)||!s.optBoolean("allowEntries",true))throw new IOException("자동운영/진입 중지");
+ if(pref.getBoolean("lock_"+name,false))throw new IOException("개별 LOCK 진입 금지");
  if(now<cooldown||now<s.optLong("blockedUntil",0)||ps.length()>=s.optInt("maxPositions",4))throw new IOException("위험 제한");
  for(int i=0;i<ps.length();i++)if(name.equals(ps.getJSONObject(i).optString("n")))throw new IOException("동일 종목 보유");
  boolean valid=false;for(String v:WATCH)if(v.equals(name))valid=true;if(!valid)throw new IOException("지원하지 않는 종목");
@@ -155,11 +168,17 @@ public class AnalysisService extends Service {
  double used=0;for(int k=0;k<ps.length();k++)used+=ps.getJSONObject(k).optDouble("m");
  double eq=equity(s,ps),margin=Math.min(eq*s.optDouble("perMargin",.2),Math.max(0,eq*s.optDouble("totalMargin",.8)-used));if(margin<1||cash<=0)throw new IOException("증거금 부족");
  double mark=ticker(name),dir=wantLong?1:-1,entry=mark*(wantLong?1.0002:.9998),qty=margin*lev/entry;
- JSONObject p=new JSONObject();p.put("n",name);p.put("s",side);p.put("e",entry);p.put("q",qty);p.put("m",margin);p.put("entryTime",now);p.put("origin","MANUAL");p.put("high",entry);p.put("low",entry);p.put("peakRoe",0);p.put("trailArmed",false);p.put("stop",entry*(1-dir*stopRoe/lev));p.put("take",0);
+ JSONObject p=new JSONObject();p.put("n",name);p.put("s",side);p.put("e",entry);p.put("q",qty);p.put("m",margin);p.put("entryTime",now);p.put("origin","MANUAL");p.put("entryLeverage",lev);p.put("high",entry);p.put("low",entry);p.put("peakRoe",0);p.put("trailArmed",false);p.put("stop",entry*(1-dir*stopRoe/lev));p.put("take",0);
  if(atrOn){double av=atr(a5);if(av>0){p.put("stop",dir>0?Math.max(p.getDouble("stop"),entry-s.optDouble("atrMult",2)*av):Math.min(p.getDouble("stop"),entry+s.optDouble("atrMult",2)*av));p.put("take",entry+dir*s.optDouble("atrMult",2)*2*av);}}
  ps.put(p);pref.edit().putString("manualResult","MANUAL "+side+" "+name+" 진입 완료").commit();
  }catch(Exception e){pref.edit().putString("manualResult","수동진입 거부: "+e.getMessage()).commit();}
  }
+ double currentEq=equity(s,ps),peakEq=Math.max(s.optDouble("highWater",100),currentEq);
+ s.put("highWater",peakEq);s.put("maxDrawdown",Math.max(s.optDouble("maxDrawdown",0),peakEq>0?(peakEq-currentEq)/peakEq:0));
+ java.util.Calendar cal=java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Seoul"));cal.setTimeInMillis(now);if(cal.get(java.util.Calendar.HOUR_OF_DAY)<9)cal.add(java.util.Calendar.DAY_OF_MONTH,-1);
+ cal.set(java.util.Calendar.HOUR_OF_DAY,9);cal.set(java.util.Calendar.MINUTE,0);cal.set(java.util.Calendar.SECOND,0);cal.set(java.util.Calendar.MILLISECOND,0);
+ long session=cal.getTimeInMillis();if(s.optLong("dayStart",0)!=session){s.put("dayStart",session);s.put("dayStartEquity",currentEq);}
+ JSONArray curve=s.optJSONArray("equityCurve");if(curve==null)curve=new JSONArray();curve.put(currentEq);if(curve.length()>300){JSONArray trimmed=new JSONArray();for(int k=curve.length()-300;k<curve.length();k++)trimmed.put(curve.optDouble(k));curve=trimmed;}s.put("equityCurve",curve);
  s.put("positions",ps);s.put("trades",trades);
  pref.edit().putString("state",s.toString()).putLong("serviceHeartbeat",now).commit();
  }
