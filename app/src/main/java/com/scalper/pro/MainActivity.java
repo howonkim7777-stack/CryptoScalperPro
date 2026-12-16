@@ -33,28 +33,7 @@ public class MainActivity extends Activity {
  }
  handler.postDelayed(this,2000);
  }};
- String get(String path) throws Exception {
-   IOException last=null;
-   for(int attempt=0;attempt<4;attempt++){
-     HttpURLConnection c=null;
-     getSharedPreferences("v071",0).edit().putInt("chartRetry",attempt).apply();
-     try{
-       c=(HttpURLConnection)new URL("https://fapi.binance.com"+path).openConnection();
-       c.setConnectTimeout(10000);c.setReadTimeout(10000);
-       c.setUseCaches(false);c.setRequestProperty("Connection","close");
-       int status=c.getResponseCode();
-       if(status!=200){if(status<500 || status==501)throw new IllegalStateException("HTTP "+status);throw new IOException("HTTP "+status);}
-       ByteArrayOutputStream b=new ByteArrayOutputStream();
-       try(InputStream in=c.getInputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)b.write(buf,0,n);}
-       getSharedPreferences("v071",0).edit().putLong("chartLastOk",System.currentTimeMillis()).putString("chartNetError","").putInt("chartRetry",0).apply();
-       return b.toString("UTF-8");
-     }catch(IOException e){last=e;getSharedPreferences("v071",0).edit().putString("chartNetError",e instanceof java.net.UnknownHostException?"DNS 오류":e.getClass().getSimpleName()).apply();}
-     finally{if(c!=null)c.disconnect();}
-     if(attempt<3)try{Thread.sleep(new long[]{1000,3000,5000}[attempt]);}catch(InterruptedException e){Thread.currentThread().interrupt();throw e;}
-   }
-   getSharedPreferences("v071",0).edit().putInt("chartRetry",-1).apply();throw last;
- }
- JSONArray candles(String s,String interval,int limit)throws Exception{return new JSONArray(get("/fapi/v1/klines?symbol="+s+"&interval="+interval+"&limit="+limit));}
+ String get(String path) throws Exception {return BinanceNetwork.get(this,path,"chart");}\n JSONArray candles(String s,String interval,int limit)throws Exception{return new JSONArray(get("/fapi/v1/klines?symbol="+s+"&interval="+interval+"&limit="+limit));}
  double[] closes(JSONArray a,boolean excludeLast)throws Exception{int n=a.length()-(excludeLast?1:0);double[] v=new double[n];for(int i=0;i<n;i++)v[i]=a.getJSONArray(i).getDouble(4);return v;}
  static double sma(double[] v,int end,int len){if(end<len-1)return Double.NaN;double x=0;for(int i=end-len+1;i<=end;i++)x+=v[i];return x/len;}
  static double[] rsi(double[] a){double[] r=new double[a.length];Arrays.fill(r,50);if(a.length<15)return r;double g=0,l=0;for(int i=1;i<=14;i++){double d=a[i]-a[i-1];g+=Math.max(0,d);l+=Math.max(0,-d);}g/=14;l/=14;for(int i=14;i<a.length;i++){if(i>14){double d=a[i]-a[i-1];g=(13*g+Math.max(0,d))/14;l=(13*l+Math.max(0,-d))/14;}r[i]=l==0?(g==0?50:100):100-100/(1+g/l);}return r;}
@@ -186,7 +165,7 @@ public class MainActivity extends Activity {
  content.addView(text("모바일 네트워크 · "+link,12,cap==null?RED:GREEN));
  boolean fresh=ok>0&&System.currentTimeMillis()-ok<120000;
  content.addView(text("바이낸스 API · "+(!err.isEmpty()?err:fresh?"정상":"수신 대기"),12,!err.isEmpty()?RED:fresh?GREEN:DIM));
- content.addView(text("자동 재접속 · "+(retry<0?"다음 분석 대기":retry>0?retry+"/3회 시도 중":"대기"),12,retry!=0?0xffe6b85c:DIM));
+ content.addView(text("자동 재접속 · "+(retry<0?"다음 분석 대기":retry>0?retry+"/2회 재시도 중":"대기"),12,retry!=0?0xffe6b85c:DIM));
  content.addView(text("마지막 정상 수신 · "+(ok==0?"없음":stamp(ok)),12,DIM));
  if(!serviceErr.isEmpty())content.addView(text("분석 오류 · "+serviceErr,12,RED));
  if(!err.isEmpty()||!fresh)content.addView(text("최신 데이터 확인 전 진입 보류 · 통신 복구 대기",12,RED));
