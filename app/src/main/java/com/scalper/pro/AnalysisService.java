@@ -23,7 +23,8 @@ public class AnalysisService extends Service {
  startForeground(721,b.build());
  timer.scheduleWithFixedDelay(()->{if(!busy){busy=true;try{tick();}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}finally{busy=false;}}},0,15,TimeUnit.SECONDS);
  }
- String get(String url) throws Exception {return BinanceNetwork.get(this,url,"engine");}\n JSONArray candles(String name,String tf,int count)throws Exception{return new JSONArray(get("/fapi/v1/klines?symbol="+name+"&interval="+tf+"&limit="+count));}
+ String get(String url) throws Exception {return BinanceNetwork.get(this,url,"engine");}
+ JSONArray candles(String name,String tf,int count)throws Exception{return new JSONArray(get("/fapi/v1/klines?symbol="+name+"&interval="+tf+"&limit="+count));}
  double[] closes(JSONArray a)throws Exception{double[] x=new double[a.length()-1];for(int i=0;i<x.length;i++)x[i]=a.getJSONArray(i).getDouble(4);return x;}
  double[] ema(double[] x,int n){double[] y=new double[x.length];if(x.length==0)return y;y[0]=x[0];double k=2.0/(n+1);for(int i=1;i<x.length;i++)y[i]=y[i-1]+k*(x[i]-y[i-1]);return y;}
  double rsi14(double[] x){if(x.length<16)return Double.NaN;double gain=0,loss=0;for(int i=1;i<=14;i++){double d=x[i]-x[i-1];gain+=Math.max(0,d);loss+=Math.max(0,-d);}gain/=14;loss/=14;for(int i=15;i<x.length;i++){double d=x[i]-x[i-1];gain=(gain*13+Math.max(0,d))/14;loss=(loss*13+Math.max(0,-d))/14;}return loss==0?(gain==0?50:100):100-100/(1+gain/loss);}
