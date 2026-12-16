@@ -33,7 +33,8 @@ public class MainActivity extends Activity {
  }
  handler.postDelayed(this,2000);
  }};
- String get(String path) throws Exception {return BinanceNetwork.get(this,path,"chart");}\n JSONArray candles(String s,String interval,int limit)throws Exception{return new JSONArray(get("/fapi/v1/klines?symbol="+s+"&interval="+interval+"&limit="+limit));}
+ String get(String path) throws Exception {return BinanceNetwork.get(this,path,"chart");}
+ JSONArray candles(String s,String interval,int limit)throws Exception{return new JSONArray(get("/fapi/v1/klines?symbol="+s+"&interval="+interval+"&limit="+limit));}
  double[] closes(JSONArray a,boolean excludeLast)throws Exception{int n=a.length()-(excludeLast?1:0);double[] v=new double[n];for(int i=0;i<n;i++)v[i]=a.getJSONArray(i).getDouble(4);return v;}
  static double sma(double[] v,int end,int len){if(end<len-1)return Double.NaN;double x=0;for(int i=end-len+1;i<=end;i++)x+=v[i];return x/len;}
  static double[] rsi(double[] a){double[] r=new double[a.length];Arrays.fill(r,50);if(a.length<15)return r;double g=0,l=0;for(int i=1;i<=14;i++){double d=a[i]-a[i-1];g+=Math.max(0,d);l+=Math.max(0,-d);}g/=14;l/=14;for(int i=14;i<a.length;i++){if(i>14){double d=a[i]-a[i-1];g=(13*g+Math.max(0,d))/14;l=(13*l+Math.max(0,-d))/14;}r[i]=l==0?(g==0?50:100):100-100/(1+g/l);}return r;}
