@@ -259,7 +259,7 @@ public class MainActivity extends Activity {
  Button longBtn=new Button(this);longBtn.setText("수동 LONG");longBtn.setEnabled(up);actions.addView(longBtn,new LinearLayout.LayoutParams(0,-2,1));longBtn.setOnClickListener(v->requestManual(c,"LONG"));
  Button shortBtn=new Button(this);shortBtn.setText("수동 SHORT");shortBtn.setEnabled(down);actions.addView(shortBtn,new LinearLayout.LayoutParams(0,-2,1));shortBtn.setOnClickListener(v->requestManual(c,"SHORT"));
  boolean locked=getSharedPreferences("v071",0).getBoolean("lock_"+c.name,false);
- Button lock=new Button(this);lock.setText(locked?"LOCK · 진입금지":"UNLOCK · 진입허용");card.addView(lock);
+ Button lock=new Button(this);lock.setText(locked?"LOCK":"해제");actions.addView(lock,new LinearLayout.LayoutParams(0,-2,1));
  lock.setOnClickListener(v->{boolean next=!getSharedPreferences("v071",0).getBoolean("lock_"+c.name,false);getSharedPreferences("v071",0).edit().putBoolean("lock_"+c.name,next).commit();render();});
  card.addView(text("EMA7/99 · 5m "+fmt(c.e7_5)+" / "+fmt(c.e99_5)+" · 15m "+fmt(c.e7_15)+" / "+fmt(c.e99_15),11,DIM));
  card.addView(text("MA99 이격도 "+String.format(Locale.US,"%+.2f%%",c.ma99Gap)+" (표시용)",11,DIM));
