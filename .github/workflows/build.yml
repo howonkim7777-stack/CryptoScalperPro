@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, v072-red-development, v073-red-development, v0731-stability, v081-development, v081-crashfix, v081-recovery-isolated, v081-entry-audit, v082-cross-strategy, v084-simple-macd, v0841-network-fix, v085-blue, v085-blue-restore-test]
+    branches: [main, v072-red-development, v073-red-development, v0731-stability, v081-development, v081-crashfix, v081-recovery-isolated, v081-entry-audit, v082-cross-strategy, v084-simple-macd, v0841-network-fix, v085-blue, v085-blue-restore-test, v085-blue-restoresafe-update]
     paths:
       - 'app/**'
       - 'build.gradle'
@@ -80,7 +80,7 @@ jobs:
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: CryptoScalperPro_V0.85_BLUE_RESTORE_TEST_APK
+          name: CryptoScalperPro_V0.85_BLUE_RESTORESAFE_UPDATE_APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
