@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 import java.io.*;
 import java.net.*;
 import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLHandshakeException;
+import java.security.cert.CertificateException;
 
 /** Bounded retries for public Binance Futures GETs. TLS validation is never disabled. */
 final class BinanceNetwork {
@@ -13,6 +15,8 @@ final class BinanceNetwork {
   if(!path.startsWith("/fapi/v1/"))throw new IOException("허용되지 않은 API 경로");
   SharedPreferences p=ctx.getSharedPreferences("v071",0);
   IOException last=null;
+  // Diagnostics contain only public endpoint paths and exception types, never secrets.
+  String endpoint=path.split("\\?")[0];
   for(int attempt=0;attempt<3;attempt++){
    HttpURLConnection c=null;
    p.edit().putInt(prefix+"Retry",attempt).apply();
@@ -35,7 +39,7 @@ final class BinanceNetwork {
     }
     String result=b.toString("UTF-8");
     if(result.isEmpty())throw new IOException("빈 API 응답");
-    p.edit().putLong(prefix+"LastOk",System.currentTimeMillis()).putString(prefix+"NetError","").putInt(prefix+"Retry",0).apply();
+    p.edit().putLong(prefix+"LastOk",System.currentTimeMillis()).putString(prefix+"NetError","").putString(prefix+"NetDetail","").putInt(prefix+"NetAttempt",0).putInt(prefix+"Retry",0).apply();
     return result;
    }catch(NonRetryable e){p.edit().putInt(prefix+"Retry",-1).apply();throw e;
    }catch(IOException e){
@@ -43,7 +47,11 @@ final class BinanceNetwork {
     String error=e instanceof java.net.UnknownHostException?"DNS 오류":
      e instanceof SSLException?"TLS/SSL 연결 오류":
      e instanceof java.net.SocketTimeoutException?"연결 시간 초과":e.getClass().getSimpleName();
-    p.edit().putString(prefix+"NetError",error).apply();
+    String detail=error+" · "+e.getClass().getSimpleName()+" · "+String.valueOf(e.getMessage());
+    if(detail.length()>240)detail=detail.substring(0,240);
+    p.edit().putString(prefix+"NetError",error).putString(prefix+"NetDetail",detail)
+      .putString(prefix+"NetEndpoint",endpoint).putInt(prefix+"NetAttempt",attempt+1)
+      .putLong(prefix+"NetFailureTime",System.currentTimeMillis()).apply();
    }finally{if(c!=null)c.disconnect();}
    if(attempt<2)try{Thread.sleep(attempt==0?1200:3000);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("요청 중단",e);}
   }
