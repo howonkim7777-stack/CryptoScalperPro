@@ -165,11 +165,54 @@ public class MainActivity extends Activity {
  title("네트워크 연결 상태");
  content.addView(text("모바일 네트워크 · "+link,12,cap==null?RED:GREEN));
  boolean fresh=ok>0&&System.currentTimeMillis()-ok<120000;
- content.addView(text("바이낸스 API · "+(!err.isEmpty()?err:fresh?"정상":"수신 대기"),12,!err.isEmpty()?RED:fresh?GREEN:DIM));
+ TextView apiStatus=text("바이낸스 API · "+(!err.isEmpty()?err:fresh?"정상":"수신 대기")+"  (상세 보기)",12,!err.isEmpty()?RED:fresh?GREEN:DIM);
+ content.addView(apiStatus);
+ apiStatus.setOnClickListener(v->showNetworkDiagnostics());
+ LinearLayout diagActions=new LinearLayout(this);content.addView(diagActions);
+ btn(diagActions,"오류 상세",()->showNetworkDiagnostics());
+ btn(diagActions,"API 연결 검사 (매매 정지 유지)",()->runNetworkProbe());
  content.addView(text("자동 재접속 · "+(retry<0?"다음 분석 대기":retry>0?retry+"/2회 재시도 중":"대기"),12,retry!=0?0xffe6b85c:DIM));
  content.addView(text("마지막 정상 수신 · "+(ok==0?"없음":stamp(ok)),12,DIM));
  if(!serviceErr.isEmpty())content.addView(text("분석 오류 · "+serviceErr,12,RED));
  if(!err.isEmpty()||!fresh)content.addView(text("최신 데이터 확인 전 진입 보류 · 통신 복구 대기",12,RED));
+ }
+ void showNetworkDiagnostics(){
+ android.content.SharedPreferences p=getSharedPreferences("v071",0);
+ StringBuilder b=new StringBuilder();
+ for(String prefix:new String[]{"engine","chart","diag"}){
+  b.append("\n[").append(prefix).append("]\n");
+  b.append("상태: ").append(p.getString(prefix+"NetError","없음")).append("\n");
+  b.append("상세: ").append(p.getString(prefix+"NetDetail","없음")).append("\n");
+  b.append("API: ").append(p.getString(prefix+"NetEndpoint","없음")).append("\n");
+  b.append("시도: ").append(p.getInt(prefix+"NetAttempt",0)).append("\n");
+  long failed=p.getLong(prefix+"NetFailureTime",0),ok=p.getLong(prefix+"LastOk",0);
+  b.append("마지막 오류: ").append(failed==0?"없음":stamp(failed)).append("\n");
+  b.append("마지막 성공: ").append(ok==0?"없음":stamp(ok)).append("\n");
+ }
+ new AlertDialog.Builder(this).setTitle("네트워크 상세 진단 · #118")
+  .setMessage(b.toString()).setPositiveButton("닫기",null).show();
+ }
+ void runNetworkProbe(){
+ new AlertDialog.Builder(this).setTitle("읽기 전용 통신 검사")
+  .setMessage("모의매매 엔진과 거래 기록은 변경하지 않습니다. Binance 공개 API 3개를 조회할까요?")
+  .setNegativeButton("취소",null).setPositiveButton("검사", (d,w)->{
+   Toast.makeText(this,"API 진단 중 · 매매 정지 유지",Toast.LENGTH_SHORT).show();
+   worker.execute(()->{
+    StringBuilder result=new StringBuilder();
+    String[] paths={"/fapi/v1/ping","/fapi/v1/ticker/price?symbol=BTCUSDT","/fapi/v1/klines?symbol=BTCUSDT&interval=5m&limit=5"};
+    for(String path:paths){
+     try{
+      String response=BinanceNetwork.get(this,path,"diag");
+      result.append(path.split("\\?")[0]).append(": 정상 (").append(response.length()).append("자)\n");
+     }catch(Exception e){
+      result.append(path.split("\\?")[0]).append(": ").append(e.getClass().getSimpleName()).append("\n");
+     }
+    }
+    handler.post(()->{if(!destroyed)new AlertDialog.Builder(this).setTitle("API 진단 결과 · 매매 정지 유지")
+     .setMessage(result.toString()).setNeutralButton("오류 상세",(d2,w2)->showNetworkDiagnostics())
+     .setPositiveButton("닫기",null).show();});
+   });
+  }).show();
  }
  void home(){networkPanel();title("PAPER TRADING · 계좌 현황");double eq=equity();LinearLayout accountCard=new LinearLayout(this);accountCard.setOrientation(LinearLayout.VERTICAL);accountCard.setPadding(14,16,14,16);android.graphics.drawable.GradientDrawable accountBg=new android.graphics.drawable.GradientDrawable();accountBg.setColor(PANEL);accountBg.setCornerRadius(22f*getResources().getDisplayMetrics().density);accountCard.setBackground(accountBg);content.addView(accountCard,new LinearLayout.LayoutParams(-1,-2));accountCard.addView(text(fmt(eq)+" USDT",29,FG));content.addView(text("누적 "+pct((eq-initialEquity)/initialEquity)+" · 거래 "+closed+"회 · 승률 "+(closed==0?"--":fmt(wins*100.0/closed)+"%"),13,eq>=initialEquity?GREEN:RED));content.addView(text("잔액 "+fmt(cash)+" · 보유 "+held.size()+"/"+maxPositions+" · 증거금 "+fmt(usedMargin())+" · MDD "+pct(maxDrawdown),13,DIM));content.addView(text("09시 기준 일 수익률 "+(dayStartEquity>0?pct((eq-dayStartEquity)/dayStartEquity):"--")+" · 당일 증감 "+fmt(eq-dayStartEquity)+" USDT",13,eq>=dayStartEquity?GREEN:RED));
  content.addView(text("PF "+(grossLosses==0?"--":fmt(grossWins/grossLosses))+" · 09시 기준 "+fmt(dayStartEquity)+" · "+(running?"자동분석 실행 중":"분석 정지"),13,DIM));LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);actions.setMinimumWidth(getResources().getDisplayMetrics().widthPixels-16);content.addView(actions,new LinearLayout.LayoutParams(-1,68));btn(actions,running?"분석 중지":"시작",()->{running=!running;if(running){systemStopped=false;allowEntries=true;}else autoOperate=false;save();syncMonitor();render();});btn(actions,allowEntries?"진입 중지":"진입 재개",()->{allowEntries=!allowEntries;if(allowEntries){running=true;systemStopped=false;}save();syncMonitor();render();});content.addView(text("실시간 데이터 · "+message+" · 신규진입 "+(allowEntries?"허용":"중지"),12,DIM));content.addView(text("마지막 분석 "+(lastScan==0?"기록 없음":stamp(lastScan))+" · "+(running?"분석 실행 설정":"분석 중지 설정")+" · 백그라운드 포지션 감시 시각 "+(getSharedPreferences("v071",0).getLong("serviceHeartbeat",0)==0?"없음":stamp(getSharedPreferences("v071",0).getLong("serviceHeartbeat",0)))+"",12,DIM));
