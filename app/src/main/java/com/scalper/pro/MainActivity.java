@@ -332,8 +332,8 @@ public class MainActivity extends Activity {
  android.widget.ProgressBar bar=new android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(4);bar.setProgress(Math.max(l,sh));bar.setProgressTintList(android.content.res.ColorStateList.valueOf(l>=sh?GREEN:RED));card.addView(bar,new LinearLayout.LayoutParams(-1,8));
  boolean up=c.e5_20>0&&c.e5_50>0&&c.e15_20>0&&c.e15_50>0,down=c.e5_20<0&&c.e5_50<0&&c.e15_20<0&&c.e15_50<0;
  LinearLayout actions=new LinearLayout(this);card.addView(actions);
- Button longBtn=new Button(this);longBtn.setText("수동 LONG");longBtn.setEnabled(up);actions.addView(longBtn,new LinearLayout.LayoutParams(0,-2,1));longBtn.setOnClickListener(v->requestManual(c,"LONG"));
- Button shortBtn=new Button(this);shortBtn.setText("수동 SHORT");shortBtn.setEnabled(down);actions.addView(shortBtn,new LinearLayout.LayoutParams(0,-2,1));shortBtn.setOnClickListener(v->requestManual(c,"SHORT"));
+ Button longBtn=new Button(this);longBtn.setText("수동 LONG");longBtn.setEnabled(up&&running&&!systemStopped&&allowEntries);actions.addView(longBtn,new LinearLayout.LayoutParams(0,-2,1));longBtn.setOnClickListener(v->requestManual(c,"LONG"));
+ Button shortBtn=new Button(this);shortBtn.setText("수동 SHORT");shortBtn.setEnabled(down&&running&&!systemStopped&&allowEntries);actions.addView(shortBtn,new LinearLayout.LayoutParams(0,-2,1));shortBtn.setOnClickListener(v->requestManual(c,"SHORT"));
  boolean locked=getSharedPreferences("v071",0).getBoolean("lock_"+c.name,false);
  Button lock=new Button(this);lock.setText(locked?"LOCK":"해제");actions.addView(lock,new LinearLayout.LayoutParams(0,-2,1));
  lock.setOnClickListener(v->{boolean next=!getSharedPreferences("v071",0).getBoolean("lock_"+c.name,false);getSharedPreferences("v071",0).edit().putBoolean("lock_"+c.name,next).commit();render();});
