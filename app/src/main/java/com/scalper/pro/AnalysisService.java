@@ -38,6 +38,12 @@ public class AnalysisService extends Service {
  JSONObject s=new JSONObject(pref.getString("state","{}"));
  if(!s.optBoolean("running",false)||s.optBoolean("systemStopped",false)){stopSelf();return;}
  long now=System.currentTimeMillis();
+ // Fail closed after a prolonged API outage: never silently resume new entries.
+ long lastHealthy=pref.getLong("engineLastOk",0L);
+ if(lastHealthy>0L && now-lastHealthy>300000L && s.optBoolean("allowEntries",true)){
+  s.put("allowEntries",false);
+  pref.edit().putBoolean("networkSafetyPause",true).putLong("networkSafetyPauseTime",now).commit();
+ }
  pref.edit().putLong("serviceHeartbeat",now).putString("serviceError","").apply();
  JSONArray ps=s.optJSONArray("positions");if(ps==null)ps=new JSONArray();
  JSONArray trades=s.optJSONArray("trades");if(trades==null)trades=new JSONArray();
