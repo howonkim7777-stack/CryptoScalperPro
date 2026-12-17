@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, v072-red-development, v073-red-development, v0731-stability, v081-development, v081-crashfix, v081-recovery-isolated, v081-entry-audit, v082-cross-strategy, v084-simple-macd, v0841-network-fix, v085-blue, v085-blue-restore-test, v085-blue-restoresafe-update, v085-blue-118-diagnostics, v085-blue-119-maritime-15min]
+    branches: [main, v072-red-development, v073-red-development, v0731-stability, v081-development, v081-crashfix, v081-recovery-isolated, v081-entry-audit, v082-cross-strategy, v084-simple-macd, v0841-network-fix, v085-blue, v085-blue-restore-test, v085-blue-restoresafe-update, v085-blue-118-diagnostics, v085-blue-119-maritime-15min, v085-blue-120-maritime-regime]
     paths:
       - 'app/**'
       - 'build.gradle'
