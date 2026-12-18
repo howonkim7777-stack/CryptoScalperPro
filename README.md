@@ -1,24 +1,10 @@
-# SCALPER / PRO V0.71 RED — experimental paper-trading source
-
-This is a new V0.71 source prototype, not a verified APK. It has not been compiled in this environment. The GitHub Actions workflow must complete before installing.
-
-## Core rules
-- Binance USDT perpetual futures, BTC and eligible altcoins. The scanner rotates through up to 35 contracts per minute, analyzing up to 20 movers in each batch. **This is not full simultaneous monitoring of every altcoin.**
-- 30m and 1h SMA25 slopes (last two confirmed candles) must both point up for LONG, both down for SHORT.
-- Last confirmed 1m RSI(14) <=23 LONG, >=75 SHORT; MACD does not gate entry.
-- Paper-only market price proxy, 0.02% adverse entry/exit slippage, 0.05% taker fee per side (assumptions, not live exchange execution).
-- Defaults: 2x leverage, 20% margin/position, 80% aggregate, 4 positions, +2%/-1.5% ROE take/stop.
-- Four consecutive stop exits pause new entries for 15 minutes; daily 09:00 Asia/Seoul equity drawdown -10% blocks new entries until next 09:00.
-- Manual close, settings persistence, records, entry notifications, chart touch readout, basic MA/EMA overlay.
-
-## Known limitations / verification needed
-- Android build and device tests not performed. App does not have a foreground service; screen-off and process-kill continuous scanning are **not** supported. Opening app again is needed to resume after process death.
-- MA, EMA and Bollinger (25, 2σ) overlays are present; Bollinger bands may clip at the chart boundaries because price-axis autoscaling uses candles. Swipe changes visible window but is not a complete pinch-to-zoom chart.
-- Scanner performs many public API requests, may be rate-limited; robust retries, incremental data caching, and exchange-wide complete scans need further work.
-- The market-price proxy is based on last confirmed candle, not a real-time executable bid/ask. Fees and slippage are estimates.
-- Position monitoring occurs during scans, not at tick speed. TP/SL may be skipped in gaps; closed-candle pricing is not realistic fill simulation.
-- State persistence has no background service; settings changes affect newly opened positions, not existing stop/take levels.
-- Full strategy backtesting, loss streak and daily lockout test cases, chart UX, and all-altcoin coverage remain unverified.
-
-## GitHub upload
-Upload the *contents* of this folder to the repository root, keeping `.github/workflows/build.yml` and `app/src/main/java/com/scalper/pro/MainActivity.java` paths. This replaces files with the same paths. Back up V0.7 before overwriting `main`.
+# Swing Blue V0.9
+독립 Android 모의투자 앱 — 실제 거래 주문/API 키 사용 없음.
+Base: CryptoScalperPro #122 UI 보완 성공 빌드 #124, commit accc873734ea2a491641a36cf0b05d285e9fb2f3.
+앱 ID: com.swingblue.paper / versionCode 9 / versionName 0.9. 스캘퍼 프로와 별개 설치·저장.
+- BTC, ETH, XRP, BNB, SOL, TRX USDT perpetual futures.
+- EMA20/99 on completed 5m candles (500 rows warm-up); EMA50 display only. New cross arms one direction; opposite cross replaces pending; no duplicate per symbol, no old entry signal replay after missed 5m bars. Exit opposite EMA20/90 default, EMA99 selectable for new positions. Exit waits on the EMA20 band after cross, even when entries disabled.
+- Default ±0.02% per symbol; market tab changes both entry and exit. Default 1m candle intrabar range overlap then exact 1m close; close-within-band is selectable. EMA20 reference = completed 5m candle known at 1m open (no use of future candle). Only minute candles after crossing close are eligible. Stale candles rejected. No same-minute re-entry after exit. Exact simulated closes, no strategy fill slippage; fee 0.05% each side (#122). Manual close/emergency stop uses ticker with 0.02% adverse slippage.
+- #122 foreground service, bounded TLS retries, maritime connectivity status/safety, ledger fees/account, records, management/asset CSV and JSON export. Defaults: 100 USDT, 2×, max 4 positions (configurable 6), max 2 same direction, 20% per symbol, 80% total, day loss 10% entry guard adjustable. Optional emergency stop OFF; no MACD, ADX, RSI, fixed TP, ATR, trailing or manual entry. Manual close retained. Android foreground restrictions apply.
+- No import of Scalper's historical positions, so comparison starts from independent 100 USDT; app ID/prefs remain fixed in future upgrades. GitHub CI uses existing persistent private signing secrets; no key material in this repository.
+- Strategy unit checks: javac -d /tmp/swing_test app/src/main/java/com/scalper/pro/SwingSignal.java tests/SwingSignalTest.java && java -cp /tmp/swing_test com.scalper.pro.SwingSignalTest

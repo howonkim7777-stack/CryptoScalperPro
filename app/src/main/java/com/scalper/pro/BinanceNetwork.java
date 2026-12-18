@@ -37,7 +37,7 @@ final class BinanceNetwork {
 
  static String get(Context ctx,String path,String prefix)throws Exception {
   if(!path.startsWith("/fapi/v1/"))throw new IOException("허용되지 않은 API 경로");
-  SharedPreferences p=ctx.getSharedPreferences("v071",0);
+  SharedPreferences p=ctx.getSharedPreferences(SwingMarket.PREF,0);
   if(System.currentTimeMillis()<rateLimitUntil)throw new IOException("API 제한 복구 대기");
   long now=System.currentTimeMillis();if(now<p.getLong(prefix+"BackoffUntil",0))throw new IOException("네트워크 재접속 대기");
   IOException last=null;
