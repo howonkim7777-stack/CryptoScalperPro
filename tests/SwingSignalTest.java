@@ -21,6 +21,24 @@ public final class SwingSignalTest {
   check(!SwingSignal.afterCross(240000,300000),"no same crossing candle");
   check(SwingSignal.latest(240000,310000,60000),"fresh minute");
   check(!SwingSignal.latest(180000,310000,60000),"stale minute");
-  System.out.println("PASS: "+count+" Swing Signal checks");
+  check(SwingRisk.canSwitch(1,-1,true),"long to short same minute");
+  check(SwingRisk.canSwitch(-1,1,true),"short to long same minute");
+  check(!SwingRisk.canSwitch(1,-1,false),"no switch on unqualified candle");
+  check(!SwingRisk.canSwitch(1,1,true),"no same direction duplicate");
+  check(SwingRisk.pendingForCross(-1,1)==-1,"opposite signal arms");
+  check(SwingRisk.pendingForCross(1,1)==0,"return cross cancels reverse");
+  check(SwingRisk.pendingForCross(1,0)==1,"flat cross arms");
+  check(Math.abs(SwingRisk.marketEntry(100,1)-100.02)<1e-9,"manual long market slippage");
+  check(Math.abs(SwingRisk.marketEntry(100,-1)-99.98)<1e-9,"manual short market slippage");
+  check(Math.abs(SwingRisk.marketExit(100,1)-99.98)<1e-9,"long close slippage");
+  check(Math.abs(SwingRisk.marketExit(100,-1)-100.02)<1e-9,"short close slippage");
+  check("고정 ROE 익절".equals(SwingRisk.reason(.51,.51,false,.015,false,.5,true,.5,false,.04,.02,1,151,100,2,false,2,false,4)),"fixed TP 50 percent");
+  check("고정 ROE 손절".equals(SwingRisk.reason(-.51,0,false,.015,true,.5,false,.5,false,.04,.02,-1,151,100,2,false,2,false,4)),"fixed SL 50 percent");
+  check(SwingRisk.reason(.05,.05,false,.015,false,.5,true,0,false,.04,.02,1,105,100,2,false,2,false,4).isEmpty(),"0 fixed threshold inactive");
+  check("수익보호 트레일링".equals(SwingRisk.reason(.025,.05,false,.015,false,.5,false,.5,true,.04,.02,1,105,100,2,false,2,false,4)),"trailing giveback");
+  check("ATR 손절".equals(SwingRisk.reason(-.04,0,false,.015,false,.5,false,.5,false,.04,.02,1,96,100,2,true,2,false,4)),"ATR long stop");
+  check("ATR 익절".equals(SwingRisk.reason(.08,.08,false,.015,false,.5,false,.5,false,.04,.02,-1,92,100,2,false,2,true,4)),"ATR short profit");
+  check(SwingRisk.reason(.08,.08,false,.015,false,.5,false,.5,false,.04,.02,1,108,100,2,false,2,false,4).isEmpty(),"all protection switches off");
+  System.out.println("PASS: "+count+" Swing Signal & Risk checks");
  }
 }

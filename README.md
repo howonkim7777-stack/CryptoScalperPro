@@ -1,10 +1,10 @@
-# Swing Blue V0.9
-독립 Android 모의투자 앱 — 실제 거래 주문/API 키 사용 없음.
-Base: CryptoScalperPro #122 UI 보완 성공 빌드 #124, commit accc873734ea2a491641a36cf0b05d285e9fb2f3.
-앱 ID: com.swingblue.paper / versionCode 9 / versionName 0.9. 스캘퍼 프로와 별개 설치·저장.
-- BTC, ETH, XRP, BNB, SOL, TRX USDT perpetual futures.
-- EMA20/99 on completed 5m candles (500 rows warm-up); EMA50 display only. New cross arms one direction; opposite cross replaces pending; no duplicate per symbol, no old entry signal replay after missed 5m bars. Exit opposite EMA20/90 default, EMA99 selectable for new positions. Exit waits on the EMA20 band after cross, even when entries disabled.
-- Default ±0.02% per symbol; market tab changes both entry and exit. Default 1m candle intrabar range overlap then exact 1m close; close-within-band is selectable. EMA20 reference = completed 5m candle known at 1m open (no use of future candle). Only minute candles after crossing close are eligible. Stale candles rejected. No same-minute re-entry after exit. Exact simulated closes, no strategy fill slippage; fee 0.05% each side (#122). Manual close/emergency stop uses ticker with 0.02% adverse slippage.
-- #122 foreground service, bounded TLS retries, maritime connectivity status/safety, ledger fees/account, records, management/asset CSV and JSON export. Defaults: 100 USDT, 2×, max 4 positions (configurable 6), max 2 same direction, 20% per symbol, 80% total, day loss 10% entry guard adjustable. Optional emergency stop OFF; no MACD, ADX, RSI, fixed TP, ATR, trailing or manual entry. Manual close retained. Android foreground restrictions apply.
-- No import of Scalper's historical positions, so comparison starts from independent 100 USDT; app ID/prefs remain fixed in future upgrades. GitHub CI uses existing persistent private signing secrets; no key material in this repository.
-- Strategy unit checks: javac -d /tmp/swing_test app/src/main/java/com/scalper/pro/SwingSignal.java tests/SwingSignalTest.java && java -cp /tmp/swing_test com.scalper.pro.SwingSignalTest
+# Swing Blue V0.9 — incremental build
+독립 Android 모의투자 앱. 실제 거래 주문 및 API 키 사용 없음. 앱 ID com.swingblue.paper, versionName 0.9, versionCode 10. 설정 정보의 #번호는 GitHub Actions 실행 번호. 동일 서명 및 SharedPreferences 이름 유지.
+- 6종목 BTC/ETH/XRP/BNB/SOL/TRX 기본 EMA20 이격률 0.10/0.15/0.02/0.075/0.02/0.02%. 사용자 설정 보존, 기본값 복원 가능.
+- 확정 5m EMA20/99 교차 진입·청산 고정, 장중 범위 이격 밴드 도달 후 1m 확정 종가. 교차 이후 신호는 반대교차 또는 체결까지 유지. 수신 누락 구간 최대 30일 EMA 재검증, 과거 1m 소급 체결하지 않음. 30일 초과 데이터 복구 필요 시 준비 신호 보존 및 오류 표시.
+- 반대 교차 및 동일 1m 조건 충족 시 정상 청산 후 신규 진입 위험 한도 재확인 같은 확정가 스위칭, 차단 시 기존 포지션 청산은 유지.
+- 시장탭 이격률/진입중지/Manual Long/Manual Short. 수동 진입·청산은 별도 작업자로 최신 ticker 확인, 짧은 동일 원장 락에서 중복 방지/제한 재확인. 실제 주문 없음. 수동 모의청산 가능: 분석 중지. 위험 보호 청산은 정기 ticker 분석 시 기준.
+- 시장/보유 종목 터치: #124와 같은 Binance 앱 선물 URL 연계, 앱 버전에 따라 차트 직접 링크 미지원 시 앱 열고 수동 선택 안내. 자체 차트 유지, EMA 밴드 가격 계산 표시.
+- 고정 ROE TP/SL 독립 OFF 기본, 0~50%(0 미사용), #124 기본 2/1.5%; 트레일링 OFF 기본, 활성 4%, 반납 2%p; ATR14 5m 평균 TR 기준 (#124), 독립 익절 4배/손절 2배 OFF. 기존 보유 포지션의 ATR 참조 없으면 최초 정상 조회값. 수수료 편도 0.05%, 자동 확정종가, 수동/보호 0.02% 불리한 모의 슬리피지.
+- 기존 계좌, 포지션, 자산, 기록, 설정 유지. 버전코드만 증가. 데이터 수신 및 UI 상태는 기기/통신 환경에 의존.
+- CI: SwingSignal/SwingRisk 순수 단위테스트, Android lintDebug/assembleDebug, 기존 영속 서명 fingerprint 확인, 업로드 APK 재다운로드 및 바이너리 일치 확인.

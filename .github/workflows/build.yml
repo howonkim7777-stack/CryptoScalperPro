@@ -46,7 +46,7 @@ jobs:
 
       - name: Swing strategy checks
         run: |
-          javac -d "$RUNNER_TEMP/swing-tests" app/src/main/java/com/scalper/pro/SwingSignal.java tests/SwingSignalTest.java
+          javac -d "$RUNNER_TEMP/swing-tests" app/src/main/java/com/scalper/pro/SwingSignal.java app/src/main/java/com/scalper/pro/SwingRisk.java tests/SwingSignalTest.java
           java -cp "$RUNNER_TEMP/swing-tests" com.scalper.pro.SwingSignalTest
 
       - name: Check lint and assemble debug APK
@@ -77,13 +77,15 @@ jobs:
           echo "::notice::APK signed using persistent keystore secrets."
 
       - name: Verify APK signature
-        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk | tee "$RUNNER_TEMP/signature.txt"
+          grep -qi '2487f30ab1e34da24b877e6c963cc5932eb00592f397011f9853ff59b3d14dfa' "$RUNNER_TEMP/signature.txt"
 
       - name: Upload APK
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: Swing_Blue_V0.9_SIGNED_APK
+          name: Swing_Blue_V0.9_build_${{ github.run_number }}_SIGNED_APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
