@@ -39,6 +39,13 @@ public final class SwingSignalTest {
   check("ATR 손절".equals(SwingRisk.reason(-.04,0,false,.015,false,.5,false,.5,false,.04,.02,1,96,100,2,true,2,false,4)),"ATR long stop");
   check("ATR 익절".equals(SwingRisk.reason(.08,.08,false,.015,false,.5,false,.5,false,.04,.02,-1,92,100,2,false,2,true,4)),"ATR short profit");
   check(SwingRisk.reason(.08,.08,false,.015,false,.5,false,.5,false,.04,.02,1,108,100,2,false,2,false,4).isEmpty(),"all protection switches off");
+  double entry=1428.31,stop=1471.1593;
+  for(double mark:new double[]{1473.93,1481.34,stop})check("고정 ROE 손절".equals(SwingRisk.reason((entry-mark)/entry*2,0,false,.015,true,.06,false,.02,false,.04,.02,-1,mark,entry,0,false,2,false,4)),"ETH reported stop "+mark);
+  check(SwingRisk.reason((entry-1470.61)/entry*2,0,false,.015,true,.06,false,.02,false,.04,.02,-1,1470.61,entry,0,false,2,false,4).isEmpty(),"ETH just under stop");
+  check(SwingRisk.quoteFresh(100000,105000),"fresh exchange time");
+  check(!SwingRisk.quoteFresh(100000,130001),"reject stale exchange time");
+  check(!SwingRisk.quoteFresh(0,105000),"reject missing exchange time");
+  check(!SwingRisk.quoteFresh(120000,105000),"reject future exchange time");
   System.out.println("PASS: "+count+" Swing Signal & Risk checks");
  }
 }

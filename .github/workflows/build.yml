@@ -50,7 +50,7 @@ jobs:
           java -cp "$RUNNER_TEMP/swing-tests" com.scalper.pro.SwingSignalTest
 
       - name: Check lint and assemble debug APK
-        run: gradle --no-daemon --stacktrace :app:lintDebug :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
 
       - name: Sign APK with persistent private key when configured
         shell: bash

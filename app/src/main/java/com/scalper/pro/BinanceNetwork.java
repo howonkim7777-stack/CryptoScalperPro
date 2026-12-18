@@ -36,20 +36,23 @@ final class BinanceNetwork {
  static volatile long rateLimitUntil=0;
 
  static String get(Context ctx,String path,String prefix)throws Exception {
-  if(!path.startsWith("/fapi/v1/"))throw new IOException("허용되지 않은 API 경로");
+  if(!path.startsWith("/fapi/v1/")&&!path.equals("/fapi/v2/ticker/price")&&!path.startsWith("/fapi/v2/ticker/price?symbol="))throw new IOException("허용되지 않은 API 경로");
   SharedPreferences p=ctx.getSharedPreferences(SwingMarket.PREF,0);
   if(System.currentTimeMillis()<rateLimitUntil)throw new IOException("API 제한 복구 대기");
   long now=System.currentTimeMillis();if(now<p.getLong(prefix+"BackoffUntil",0))throw new IOException("네트워크 재접속 대기");
   IOException last=null;
   // Diagnostics contain only public endpoint paths and exception types, never secrets.
   String endpoint=path.split("\\?")[0];
-  for(int attempt=0;attempt<3;attempt++){
+  boolean priceRequest=prefix.equals("risk")||prefix.equals("manualClose")||prefix.equals("manual")&&endpoint.endsWith("/ticker/price");
+  int attempts=priceRequest?1:3;
+  for(int attempt=0;attempt<attempts;attempt++){
    HttpURLConnection c=null;
    p.edit().putInt(prefix+"Retry",attempt).apply();
    try{
     c=(HttpURLConnection)new URL("https://fapi.binance.com"+path).openConnection();
-    c.setConnectTimeout(7000);c.setReadTimeout(9000);c.setUseCaches(false);
+    c.setConnectTimeout(priceRequest?5000:7000);c.setReadTimeout(priceRequest?6000:9000);c.setUseCaches(false);
     c.setRequestProperty("Accept","application/json");
+    c.setRequestProperty("Cache-Control","no-cache, no-store");
     c.setRequestProperty("Connection","close");
     int status=c.getResponseCode();
     if(status!=200){
@@ -80,9 +83,9 @@ final class BinanceNetwork {
       .putString(prefix+"NetEndpoint",endpoint).putInt(prefix+"NetAttempt",attempt+1)
       .putLong(prefix+"NetFailureTime",System.currentTimeMillis()).apply();
    }finally{if(c!=null)c.disconnect();}
-   if(attempt<2)try{Thread.sleep(attempt==0?1200:3000);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("요청 중단",e);}
+   if(attempt+1<attempts)try{Thread.sleep(attempt==0?1200:3000);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("요청 중단",e);}
   }
-  backoff(p,prefix);
+  if(priceRequest)p.edit().putLong(prefix+"BackoffUntil",System.currentTimeMillis()+2000).apply();else backoff(p,prefix);
   throw last==null?new IOException("통신 실패"):last;
  }
  static void backoff(SharedPreferences p,String prefix){int n=Math.min(6,p.getInt(prefix+"BackoffCount",0)+1);p.edit().putInt(prefix+"Retry",-1).putInt(prefix+"BackoffCount",n).putLong(prefix+"BackoffUntil",System.currentTimeMillis()+Math.min(60000L,3000L*(1L<<n))).apply();}

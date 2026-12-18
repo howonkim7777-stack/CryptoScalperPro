@@ -18,7 +18,7 @@ final class Upgrade122 {
  }
  static double directionalMargin(SharedPreferences p,JSONArray positions,String side,double equity,double margin){String mode=p.getString(P+"risk","B");if(!"C".equals(mode)&&!("D".equals(mode)&&enabled(p,"gateCap",false)))return margin;int n=0;double sum=0;for(int i=0;i<positions.length();i++){JSONObject x=positions.optJSONObject(i);if(x!=null&&side.equals(x.optString("s"))){n++;sum+=x.optDouble("m",0);}}double[] rates={.2,.2,.15,.1};return Math.max(0,Math.min(margin,Math.min(equity*rates[Math.min(n,3)],equity*.65-sum)));}
  static void blocked(SharedPreferences p,String name,long bar,String reasons){if(reasons.isEmpty())return;SharedPreferences.Editor e=p.edit();for(String r:reasons.split(" · ")){String k=P+"block_"+r,seen=P+"seen_"+name+"_"+r;if(p.getLong(seen,-1)!=bar){e.putLong(seen,bar).putLong(k,p.getLong(k,0)+1);}}e.apply();}
- static boolean marksFresh(JSONArray ps,long now){for(int i=0;i<ps.length();i++){JSONObject p=ps.optJSONObject(i);if(p!=null&&now-p.optLong("lastMarkTime",0)>90000)return false;}return true;}
+ static boolean marksFresh(JSONArray ps,long now){for(int i=0;i<ps.length();i++){JSONObject p=ps.optJSONObject(i);if(p==null||!SwingRisk.quoteFresh(p.optLong("lastMarkTime",0),now))return false;}return true;}
  static void asset(JSONObject s,JSONArray ps,long now,long day,double eq)throws JSONException{
   JSONArray a=s.optJSONArray("asset122");if(a==null)a=new JSONArray();
   JSONObject last=a.optJSONObject(a.length()-1);if(last==null||now-last.optLong("time")>=300000){

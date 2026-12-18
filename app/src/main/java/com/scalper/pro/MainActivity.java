@@ -94,12 +94,16 @@ String pct(double n){return String.format(Locale.US,"%+.2f%%",n*100);}String sta
  content.addView(text("엔진 첫 가동 · "+(started==0?"기록 없음":stamp(started))+" · 누적 실제 실행 "+(active/60000)+"분",12,DIM));
  content.addView(text("통신 장애 누적 "+(outage/60000)+"분 · 최근 장애 "+(lastOutage/60000)+"분",12,DIM));
  if(!serviceErr.isEmpty())content.addView(text("분석 오류 · "+serviceErr,12,RED));
+ String riskErr=p.getString("riskError","");long riskScan=p.getLong("riskLastScan",0);
+ boolean riskFresh=riskScan>0&&System.currentTimeMillis()-riskScan<15000&&riskErr.isEmpty();
+ if(running&&!held.isEmpty())content.addView(text("보호청산 감시 · "+(riskFresh?"정상 · 3초 주기":"지연/오류 · 최신 시세 대기")+(riskScan>0?" · "+stamp(riskScan):""),12,riskFresh?GREEN:RED));
+ if(!riskErr.isEmpty())content.addView(text("보호청산 오류 · "+riskErr,12,RED));
  if(!err.isEmpty()||!fresh)content.addView(text("최신 데이터 확인 전 진입 보류 · 통신 복구 대기",12,RED));
  }
  void showNetworkDiagnostics(){
  android.content.SharedPreferences p=getSharedPreferences(SwingMarket.PREF,0);
  StringBuilder b=new StringBuilder();
- for(String prefix:new String[]{"engine","chart","diag","manual"}){
+ for(String prefix:new String[]{"engine","risk","chart","diag","manual","manualClose"}){
   b.append("\n[").append(prefix).append("]\n");
   b.append("상태: ").append(p.getString(prefix+"NetError","없음")).append("\n");
   b.append("상세: ").append(p.getString(prefix+"NetDetail","없음")).append("\n");
@@ -119,7 +123,7 @@ String pct(double n){return String.format(Locale.US,"%+.2f%%",n*100);}String sta
    Toast.makeText(this,"API 진단 중 · 매매 정지 유지",Toast.LENGTH_SHORT).show();
    worker.execute(()->{
     StringBuilder result=new StringBuilder();
-    String[] paths={"/fapi/v1/ping","/fapi/v1/ticker/price?symbol=BTCUSDT","/fapi/v1/klines?symbol=BTCUSDT&interval=5m&limit=5"};
+    String[] paths={"/fapi/v1/ping","/fapi/v2/ticker/price?symbol=BTCUSDT","/fapi/v1/klines?symbol=BTCUSDT&interval=5m&limit=5"};
     for(String path:paths){
      try{
       String response=BinanceNetwork.get(this,path,"diag");
@@ -151,6 +155,8 @@ String pct(double n){return String.format(Locale.US,"%+.2f%%",n*100);}String sta
   title("보유 포지션 · 터치 시 바이낸스");if(held.isEmpty())content.addView(compact("보유 포지션 없음",13,DIM));
   for(Position x:new ArrayList<>(held)){double price=x.qty==0?x.entry:x.entry+x.unrealized/x.qty*("LONG".equals(x.side)?1:-1);
    TextView view=text(x.name+"  "+x.side+"  "+pct((price-x.entry)/x.entry*("LONG".equals(x.side)?x.entryLev:-x.entryLev))+"\n진입 "+fmt(x.entry)+"  현재 "+fmt(price)+"\n"+stamp(x.time)+" · "+Math.max(0,(now-x.time)/60000)+"분 보유 · PNL "+fmt(x.unrealized)+" USDT",14,"LONG".equals(x.side)?GREEN:RED);content.addView(view);view.setOnClickListener(v->openBinanceFutures(x.name));
+   long age=Math.max(0,(now-x.lastMarkTime)/1000);boolean quoteOk=SwingRisk.quoteFresh(x.lastMarkTime,now);
+   content.addView(compact(x.lastMarkTime<=0?"시세 미수신":"시세 "+age+"초 전"+(quoteOk?"":" · 지연/청산 시세 재수신 대기"),11,quoteOk?DIM:RED));
    if(x.exitAt>0)content.addView(compact("청산 준비 · EMA20/99 반대 교차 · "+stamp(x.exitAt),12,GOLD));
    if(x.stop>0||x.take>0||x.trailArmed)content.addView(compact("익절 "+(x.take>0?fmt(x.take):"--")+" · 손절 "+(x.stop>0?fmt(x.stop):"--")+" · 최고 ROE "+pct(x.peakRoe)+(x.trailArmed?" · 트레일링 활성":""),11,DIM));
    LinearLayout row=new LinearLayout(this);content.addView(row);smallBtn(row,"모의 수동청산",()->new AlertDialog.Builder(this).setMessage(x.name+" 포지션을 모의 시장가로 청산할까요?").setNegativeButton("취소",null).setPositiveButton("청산",(d,w)->{submitManual(x.name,0,x.time);}).show());
