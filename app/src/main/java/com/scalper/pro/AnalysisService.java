@@ -166,7 +166,7 @@ public class AnalysisService extends Service {
  double[] di=dmi(k15);c.put("diPlus",di[0]);c.put("diMinus",di[1]);c.put("adx",di[2]);c.put("adxPrev",di[3]);c.put("marketOk",marketOk);
  c.put("dif",d[n]);c.put("dea",sig[n]);c.put("macdHist",d[n]-sig[n]);c.put("signal",side);c.put("updated",now);
  c.put("longScore",(up?2:0)+(gold?2:0));c.put("shortScore",(down?2:0)+(dead?2:0));
- c.put("gapATR",Math.abs(x[n]-ma99[n])/Math.max(1e-12,atr(k5)));c.put("rsi15",rsi14(t));c.put("why",marketOk?"필터 통과":reasons);
+ double atr5=atr(k5);c.put("atr5",atr5);c.put("bar5",bar);c.put("bar15",k15.getJSONArray(nt).getLong(0));c.put("gapATR",Math.abs(x[n]-ma99[n])/Math.max(1e-12,atr5));c.put("rsi15",rsi14(t));c.put("why",marketOk?"필터 통과":reasons);
  try{JSONArray vol=k5;int v=vol.length()-2;double sum=0;for(int z=v-20;z<v;z++)sum+=vol.getJSONArray(z).getDouble(5);double current=vol.getJSONArray(v).getDouble(5);c.put("volume",current);c.put("volumeRatio",sum>0?current/(sum/20):0);}catch(Exception ignored){c.put("volumeRatio",-1);}
  snapshot.put(c);analyzed++;
  if(!marketOk){Upgrade122.blocked(pref,name,bar,reasons);continue;}
@@ -214,8 +214,8 @@ public class AnalysisService extends Service {
  if(!Upgrade122.entryAllowed(pref))throw new IOException("진입 중지");
  JSONObject p=new JSONObject();p.put("n",name);p.put("s",side);p.put("e",entry);p.put("q",qty);p.put("m",margin);p.put("entryTime",System.currentTimeMillis());p.put("lastMarkTime",System.currentTimeMillis());p.put("unrealized",(mark-entry)*qty*dir);p.put("origin","MANUAL");JSONObject entryIndicators=new JSONObject();double[] mdi=dmi(a15);entryIndicators.put("diPlus",mdi[0]);entryIndicators.put("diMinus",mdi[1]);entryIndicators.put("adx",mdi[2]);entryIndicators.put("rsi15",rsi14(t));entryIndicators.put("ema99Gap",100*(x[i]-ema(x,99)[i])/ema(x,99)[i]);p.put("entryIndicators",entryIndicators);p.put("entryLeverage",lev);p.put("high",entry);p.put("low",entry);p.put("peakRoe",0);p.put("trailArmed",false);p.put("stop",entry*(1-dir*stopRoe/lev));p.put("take",0);
  if(atrOn){double av=atr(a5);if(av>0){p.put("stop",dir>0?Math.max(p.getDouble("stop"),entry-s.optDouble("atrMult",2)*av):Math.min(p.getDouble("stop"),entry+s.optDouble("atrMult",2)*av));p.put("take",entry+dir*s.optDouble("atrMult",2)*2*av);}}
- ps.put(p);pref.edit().putString("manualResult","MANUAL "+side+" "+name+" 진입 완료").commit();
- }catch(Exception e){pref.edit().putString("manualResult","수동진입 거부: "+e.getMessage()).commit();}
+ ps.put(p);pref.edit().putString("manualResult","MANUAL "+side+" "+name+" 진입 완료").putLong("manualResultTime",System.currentTimeMillis()).commit();
+ }catch(Exception e){pref.edit().putString("manualResult","수동진입 거부: "+e.getMessage()).putLong("manualResultTime",System.currentTimeMillis()).commit();}
  }
  double currentEq=equity(s,ps),peakEq=Math.max(s.optDouble("highWater",100),currentEq);
  s.put("highWater",peakEq);s.put("maxDrawdown",Math.max(s.optDouble("maxDrawdown",0),peakEq>0?(peakEq-currentEq)/peakEq:0));
