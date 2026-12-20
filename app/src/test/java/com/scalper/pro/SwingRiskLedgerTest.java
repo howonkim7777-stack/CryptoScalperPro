@@ -23,7 +23,7 @@ public class SwingRiskLedgerTest {
   assertEquals(0,ps.length());assertEquals(1,s.getInt("closed"));assertEquals(0,s.getInt("wins"));assertEquals(0,s.getDouble("grossWins"),0);
   JSONObject trade=s.getJSONArray("trades").getJSONObject(0);double pnl=trade.getDouble("p");assertTrue(pnl<0);
   assertEquals(-pnl,s.getDouble("grossLosses"),1e-9);assertEquals(100+pnl,s.getDouble("cash"),1e-9);
-  assertTrue(s.getJSONObject("pendingRiskPrefs").getLong("ban_ETHUSDT_SHORT")>0);
+  assertEquals(2000L,s.getJSONObject("l2Cooldown").getJSONObject("ETHUSDT").getLong("time"));
   assertNotNull(new JSONObject(s.toString()));
  }
  @Test public void firstManualCloseWithProfit()throws Exception{
@@ -34,6 +34,21 @@ public class SwingRiskLedgerTest {
  @Test public void missingTotalsRecoverFromTrades()throws Exception{
   JSONObject s=new JSONObject("{\"cash\":100,\"closed\":2,\"wins\":1,\"trades\":[{\"p\":3},{\"p\":-2}]}");SwingRiskLedger.record(s,-1.5);
   assertEquals(3,s.getDouble("grossWins"),0);assertEquals(3.5,s.getDouble("grossLosses"),0);assertEquals(3,s.getInt("closed"));
+ }
+ @Test public void l2EntryAndCloseWithFeesAndFunding()throws Exception{
+  JSONObject s=new JSONObject("{\"cash\":100,\"leverage\":2}");
+  JSONObject ind=new JSONObject();ind.put("strategy","K1");ind.put("state","K1 준비");
+  JSONObject p=AnalysisService.newPosition(s,"BTCUSDT",1,100.02,100,5,1000,1000,1,ind,false,false);
+  JSONArray ps=new JSONArray();ps.put(p);
+  assertEquals(97.02,p.getDouble("l2Stop"),1e-9);
+  double entryFee=p.getDouble("entryFee");assertEquals(100-entryFee,s.getDouble("cash"),1e-9);
+  double fund=.01;p.put("funding",fund);s.put("cash",s.getDouble("cash")+fund);
+  AnalysisService.updateMark(p,104,2000);AnalysisService.updateL2Trail(p,104);
+  assertTrue(p.getBoolean("l2Armed"));assertEquals(101,p.getDouble("l2Stop"),1e-9);
+  AnalysisService.close(s,ps,p,104,2000,"수동청산",false,pref());
+  JSONObject trade=s.getJSONArray("trades").getJSONObject(0);
+  assertEquals("K1",trade.getString("strategy"));assertEquals(100+trade.getDouble("p"),s.getDouble("cash"),1e-9);
+  assertEquals(0,ps.length());
  }
  @Test public void quoteValidationAndFreshness()throws Exception{
   assertEquals(1481.34,new AnalysisService.Quote(new JSONObject("{\"price\":\"1481.34\",\"time\":100000}"),100100).price,0);

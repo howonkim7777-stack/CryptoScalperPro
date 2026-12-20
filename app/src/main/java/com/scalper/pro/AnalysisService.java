@@ -162,7 +162,8 @@ public class AnalysisService extends Service {
     if(dir!=0){
      // Keep the strategy/risk gates, but refresh held marks before testing freshness.
      JSONObject s=Upgrade122.state(pref);
-     atr=L2Market.read(app,name,"manual").decision.atr;
+     L2Market.Data d=L2Market.read(app,name,"manual");atr=d.decision.atr;
+     if(s.optBoolean("oiEnabled",false)){long at=d.minute/(5*L2Signal.M)*5*L2Signal.M;double recent=L2Market.oiAt(d.oi,at-15*L2Signal.M),old=L2Market.oiAt(d.oi,at-75*L2Signal.M);if(!L2Signal.oiAllowed(recent,old))throw new IOException("OI 증가율 부족 또는 미수신");}
     }
     Map<String,Quote> quotes=dir==0?Collections.singletonMap(name,ticker(app,name,"manualClose")):tickers(app,"manual");
     synchronized(Upgrade122.class){
@@ -285,7 +286,7 @@ public class AnalysisService extends Service {
  void fundingTick()throws Exception{
   SharedPreferences pref=getSharedPreferences(PREF,0);if(!pref.getBoolean("l2_reset_done",false)||stopping)return;long epoch=pref.getLong("swing_epoch",0);
   JSONObject initial=Upgrade122.state(pref);JSONArray yes=getArray(initial,"positions"),closed=getArray(initial,"trades");long now=System.currentTimeMillis();
-  for(String name:WATCH){long first=Long.MAX_VALUE;for(JSONArray arr:new JSONArray[]{yes,closed})for(int i=0;i<arr.length();i++){JSONObject p=arr.optJSONObject(i);if(p!=null&&name.equals(p.optString("n"))&&p.has("fundingThrough")&&p.optLong("fundingThrough")<(arr==yes?now:p.optLong("time")))first=Math.min(first,p.optLong("fundingThrough"));}if(first==Long.MAX_VALUE)continue;
+  for(String name:WATCH){long first=Long.MAX_VALUE;for(JSONArray arr:new JSONArray[]{yes,closed})for(int i=0;i<arr.length();i++){JSONObject p=arr.optJSONObject(i);if(p!=null&&name.equals(p.optString("n"))&&p.has("fundingThrough")&&!p.optBoolean("fundingReconciled")&&p.optLong("fundingThrough")<(arr==yes?now:p.optLong("time")))first=Math.min(first,p.optLong("fundingThrough"));}if(first==Long.MAX_VALUE)continue;
    JSONArray rates=new JSONArray(BinanceNetwork.get(this,"/fapi/v1/fundingRate?symbol="+name+"&startTime="+(first+1)+"&limit=1000","funding"));
    synchronized(Upgrade122.class){if(!sameEpoch(pref,epoch)||stopping)return;JSONObject s=Upgrade122.state(pref);JSONArray ps=getArray(s,"positions"),ts=getArray(s,"trades");
     for(int j=0;j<rates.length();j++){JSONObject r=rates.getJSONObject(j);long ft=r.getLong("fundingTime");double rate=r.getDouble("fundingRate"),mark=r.optDouble("markPrice");if(ft>now||!Double.isFinite(rate)||!SwingRisk.positive(mark))continue;
@@ -295,6 +296,7 @@ public class AnalysisService extends Service {
       if(arr==ts){p.put("p",p.optDouble("p",0)+amount);p.put("roe",p.optDouble("p")/p.optDouble("margin",1));}
      }
     }
+    if(rates.length()<1000)for(int i=0;i<ts.length();i++){JSONObject p=ts.optJSONObject(i);if(p!=null&&name.equals(p.optString("n"))&&now-p.optLong("time")>24*L2Signal.H)p.put("fundingReconciled",true);}
     // Closed records are recalculated after late funding; never count a second close.
     int wins=0;double gw=0,gl=0;for(int i=0;i<ts.length();i++){double v=ts.getJSONObject(i).optDouble("p",0);if(v>0){wins++;gw+=v;}else gl-=v;}
     s.put("wins",wins);s.put("grossWins",gw);s.put("grossLosses",gl);persist(pref,s);
