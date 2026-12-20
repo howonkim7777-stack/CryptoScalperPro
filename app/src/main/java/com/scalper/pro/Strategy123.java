@@ -15,7 +15,14 @@ final class Strategy123 {
  static JSONObject exits(JSONObject s,boolean legacy)throws JSONException{
   JSONObject x=new JSONObject();
   for(String k:EXIT_KEYS)if(s.has(k))x.put(k,s.get(k));
-  if(legacy){x.put("macdCrossExit",true).put("macdZeroExit",true);x.put("legacy",true);}
+  if(legacy){
+   // Preserve defaults as they were interpreted by the prior service, including keys absent in old backups.
+   x.put("fixedTpEnabled",s.optBoolean("fixedTpEnabled",false)).put("fixedSlEnabled",s.optBoolean("fixedSlEnabled",false));
+   x.put("fixedTpRoe",Math.max(.001,Math.min(.10,s.optDouble("fixedTpRoe",.02)))).put("fixedSlRoe",Math.max(.001,Math.min(.05,s.optDouble("fixedSlRoe",.015))));
+   x.put("stopRoe",s.optDouble("stopRoe",.015)).put("trailingEnabled",s.optBoolean("trailingEnabled",true)).put("trailingActivation",s.optDouble("trailingActivation",.04)).put("trailingRoe",s.optDouble("trailingRoe",.02));
+   x.put("atrEnabled",s.optBoolean("atrEnabled",false)).put("emaExitEnabled",s.optBoolean("emaExitEnabled",false));
+   x.put("macdCrossExit",true).put("macdZeroExit",true).put("legacy",true);
+  }
   return x;
  }
  static void preset(JSONObject s,String m)throws JSONException{
