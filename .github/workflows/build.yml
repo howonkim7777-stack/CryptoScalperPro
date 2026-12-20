@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, v072-red-development, v073-red-development, v0731-stability, v081-development, v081-crashfix, v081-recovery-isolated, v081-entry-audit, v082-cross-strategy, v084-simple-macd, v0841-network-fix, v085-blue, v085-blue-restore-test, v085-blue-restoresafe-update, v085-blue-118-diagnostics, v085-blue-119-maritime-15min, v085-blue-120-maritime-regime, v085-blue-121-readonly-scanner, v085-blue-122-integrated, v085-blue-122-ui]
+    branches: [main, v072-red-development, v073-red-development, v0731-stability, v081-development, v081-crashfix, v081-recovery-isolated, v081-entry-audit, v082-cross-strategy, v084-simple-macd, v0841-network-fix, v085-blue, v085-blue-restore-test, v085-blue-restoresafe-update, v085-blue-118-diagnostics, v085-blue-119-maritime-15min, v085-blue-120-maritime-regime, v085-blue-121-readonly-scanner, v085-blue-122-integrated, v085-blue-122-ui, v085-blue-123-ema2099]
     paths:
       - 'app/**'
       - 'build.gradle'
@@ -30,6 +30,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Replay six historical EMA20/99 cases
+        run: |
+          mkdir -p "$RUNNER_TEMP/ema2099-test"
+          javac -d "$RUNNER_TEMP/ema2099-test" app/src/main/java/com/scalper/pro/Ema2099.java app/src/test/java/com/scalper/pro/Ema2099SelfTest.java
+          gzip -dc app/src/test/resources/ema2099-replay.tsv.gz > "$RUNNER_TEMP/ema2099-replay.tsv"
+          java -cp "$RUNNER_TEMP/ema2099-test" com.scalper.pro.Ema2099SelfTest "$RUNNER_TEMP/ema2099-replay.tsv"
 
       - name: Install Android SDK packages
         shell: bash
@@ -74,13 +81,31 @@ jobs:
           echo "::notice::APK signed using persistent keystore secrets."
 
       - name: Verify APK signature
-        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
+        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk'
+
+      - name: Confirm same signer as installed 0.85.122 UI APK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "Accept: application/vnd.github+json" \
+            --output "$RUNNER_TEMP/prior.zip" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/17217547851/zip"
+          printf '%s  %s\n' e7b46bcabe37dd3c1012ba59b4bd893b32e6c7cb51b3d7b6724e4c19f9d2c3cd "$RUNNER_TEMP/prior.zip" | sha256sum --check
+          unzip -p "$RUNNER_TEMP/prior.zip" app-debug.apk > "$RUNNER_TEMP/prior.apk"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          a=$("$signer" verify --print-certs "$RUNNER_TEMP/prior.apk" | grep 'certificate SHA-256 digest:')
+          b=$("$signer" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep 'certificate SHA-256 digest:')
+          test -n "$a" && test "$a" = "$b"
+          echo "Previous APK and new APK signing certificate SHA-256 match."
 
       - name: Upload APK
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: CryptoScalperPro_0.85.122_UI_SIGNED_APK
+          name: CryptoScalperPro_0.85.123_EMA2099_SIGNED_APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 

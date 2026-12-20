@@ -22,3 +22,14 @@ This is a new V0.71 source prototype, not a verified APK. It has not been compil
 
 ## GitHub upload
 Upload the *contents* of this folder to the repository root, keeping `.github/workflows/build.yml` and `app/src/main/java/com/scalper/pro/MainActivity.java` paths. This replaces files with the same paths. Back up V0.7 before overwriting `main`.
+
+## #123 — EMA20/99 15-minute pullback paper-trading upgrade
+
+- Same app ID and persistent signing key as #122 UI; versionCode 863.
+- A default: 2×, slope 0.25 ATR per four 15m candles, pullback 1.5 ATR, 240 min, ADX 20, fixed TP 6%, SL 2.5% gross ROE; optional exits off. B/C/custom also available.
+- Closed candles only; require 0.5 ATR favorable move using prior 5m extremes and then the retracement/recovery. Signal is valid within the following 1m only. No simulated entry from an outdated quote.
+- Entry and exit fees/slippage modeled at 0.05%/0.02% per side; funding tracked separately. Live paper execution uses observed quotes, not retrospectively invented bar-open/target fills. Actual outcomes differ from the independent-account historical study.
+- Existing positions keep prior exit config. Upgrade preserves state and stops analysis until explicit restart. Manual reset captures an app-private JSON snapshot, then resets paper equity to 100 USDT; export before reset for an external copy.
+- Existing 12-symbol watchlist preserved (historical study used only six). Same-direction risk, margin limits, locked symbols, and maritime bypass preserved.
+- Replay tests: six BTCUSDT 2025 historical closed-candle slices from the research input (each A/B/C, LONG/SHORT); verify cross and exact signal timestamps, stale/gap/reset blocking and stop-first intrabar ambiguity. Run in GitHub Actions before Android build.
+- The APK workflow verifies new signer against the exact #122 UI artifact and checks the uploaded artifact bytes. No real order end-point, API secret, or private key in source.
