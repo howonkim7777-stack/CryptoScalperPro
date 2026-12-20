@@ -7,7 +7,7 @@ final class Upgrade122 {
  static boolean enabled(SharedPreferences p,String k,boolean d){return p.getBoolean(P+k,d);}
  static double num(SharedPreferences p,String k,double d){return p.getFloat(P+k,(float)d);}
  static JSONObject state(SharedPreferences p){try{return new JSONObject(p.getString("state","{}"));}catch(Exception e){return new JSONObject();}}
- static boolean entryAllowed(SharedPreferences p){JSONObject s=state(p);return s.optBoolean("running")&&!s.optBoolean("systemStopped")&&s.optBoolean("allowEntries",true)&&(!p.getBoolean("networkSafetyPause",false)||enabled(p,"bypass",false));}
+ static boolean entryAllowed(SharedPreferences p){JSONObject s=state(p);return p.getBoolean("l2_reset_done",false)&&s.optBoolean("running")&&!s.optBoolean("systemStopped")&&s.optBoolean("allowEntries",true)&&(!p.getBoolean("networkSafetyPause",false)||enabled(p,"bypass",false));}
  static String risk(SharedPreferences p,JSONArray positions,String side,double equity,double margin){
   String mode=p.getString(P+"risk","B");int count=0,positive=0,armed=0;double sum=0,net=0;long now=System.currentTimeMillis();
   for(int i=0;i<positions.length();i++){JSONObject x=positions.optJSONObject(i);if(x==null||!side.equals(x.optString("s")))continue;count++;sum+=x.optDouble("m",0);double v=x.optDouble("unrealized",0);net+=v;if(v>0&&now-x.optLong("lastMarkTime",0)<90000)positive++;if(x.optBoolean("trailArmed")&&now-x.optLong("lastMarkTime",0)<90000)armed++;}

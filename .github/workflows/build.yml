@@ -46,8 +46,9 @@ jobs:
 
       - name: Swing strategy checks
         run: |
-          javac -d "$RUNNER_TEMP/swing-tests" app/src/main/java/com/scalper/pro/SwingSignal.java app/src/main/java/com/scalper/pro/SwingRisk.java tests/SwingSignalTest.java
+          javac -d "$RUNNER_TEMP/swing-tests" app/src/main/java/com/scalper/pro/SwingSignal.java app/src/main/java/com/scalper/pro/SwingRisk.java tests/SwingSignalTest.java app/src/main/java/com/scalper/pro/L2Signal.java tests/L2SignalTest.java
           java -cp "$RUNNER_TEMP/swing-tests" com.scalper.pro.SwingSignalTest
+          java -cp "$RUNNER_TEMP/swing-tests" com.scalper.pro.L2SignalTest
 
       - name: Check lint and assemble debug APK
         run: gradle --no-daemon --stacktrace :app:lintDebug :app:testDebugUnitTest :app:assembleDebug

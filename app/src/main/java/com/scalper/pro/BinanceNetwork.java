@@ -36,7 +36,7 @@ final class BinanceNetwork {
  static volatile long rateLimitUntil=0;
 
  static String get(Context ctx,String path,String prefix)throws Exception {
-  if(!path.startsWith("/fapi/v1/")&&!path.equals("/fapi/v2/ticker/price")&&!path.startsWith("/fapi/v2/ticker/price?symbol="))throw new IOException("허용되지 않은 API 경로");
+  if(!path.startsWith("/fapi/v1/")&&!path.equals("/fapi/v2/ticker/price")&&!path.startsWith("/fapi/v2/ticker/price?symbol=")&&!path.startsWith("/futures/data/openInterestHist?"))throw new IOException("허용되지 않은 API 경로");
   SharedPreferences p=ctx.getSharedPreferences(SwingMarket.PREF,0);
   if(System.currentTimeMillis()<rateLimitUntil)throw new IOException("API 제한 복구 대기");
   long now=System.currentTimeMillis();if(now<p.getLong(prefix+"BackoffUntil",0))throw new IOException("네트워크 재접속 대기");
