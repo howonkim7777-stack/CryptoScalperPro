@@ -14,3 +14,11 @@
 - Binance USD-M ticker V2 최신 거래 시각 검증(30초), 보유 시세를 별도 3초 지연 주기에서 감시. EMA 시장 분석 지연과 분리. 네트워크/OS에 따라 실제 주기는 늘어날 수 있으며 체결가 보장은 없음.
 - 수동청산 전용 작업자, 수동진입 전 보유 시세 새로 확인 및 안전 제한 유지. 기존 앱 ID/서명/원장 유지.
 - ETH 1428.31 숏 포지션의 6% ROE 경계, 첫 청산 누적 손익 누락, 수동 청산 및 지연 시세 회귀검사.
+
+## #131 upgrade
+- Baseline commit 3d0b83b855fc0aa48f93ea9b25df17732a0be33d. L2Signal.java is byte-identical and CI checks its blob hash. Package com.swingblue.paper, versionCode 13, persistent certificate fingerprint unchanged.
+- Six bounded concurrent symbol reads with a common confirmed minute and 25s maximum collection window (or before minute rollover). Same-minute available candidates retain descending strategy ADX. If data is incomplete it is not treated as a known missed signal. Stale or late data cannot be filled retroactively. OI display sampling is outside the hot path when disabled.
+- AUTO is the backward-compatible default; MANUAL selected explicitly. Both preserve existing positions and protection. Manual entry still obeys risk and enabled OI.
+- Reset backs up state and preserves user configuration; explicit reset stops the engine. Normal update does not invoke reset.
+- New conditions/diagnostics and 4h ratio chart. Detailed signal logs are bounded to 300 recognized signals; cumulative fill/block counts and delay totals remain. Old counters are preserved; #131 specific counters start from zero. Outage means incomplete six-symbol analysis (including initial warmup); AUTO available time is sampled only with complete fresh analysis and the global entry gate open, not actual signal opportunities.
+- Test coverage: original strategy tests plus Upgrade131Test (cache gaps/age, exact minute, settings retention, default and explicit mode, ratio and channels). The installed-device and satellite-network performance checks require a real Android test; source/CI checks are not a substitute.

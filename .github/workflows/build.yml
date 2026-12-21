@@ -4,7 +4,7 @@ name: Build Swing Blue V0.9 APK
 on:
   workflow_dispatch:
   push:
-    branches: [swing-blue-v09]
+    branches: [swing-blue-v09, swing-blue-v09-131]
     paths:
       - 'app/**'
       - 'build.gradle'
@@ -46,6 +46,7 @@ jobs:
 
       - name: Swing strategy checks
         run: |
+          test "$(git hash-object app/src/main/java/com/scalper/pro/L2Signal.java)" = cc8cce582d72b7282c374ea3e60027f3514f23a9
           javac -d "$RUNNER_TEMP/swing-tests" app/src/main/java/com/scalper/pro/SwingSignal.java app/src/main/java/com/scalper/pro/SwingRisk.java tests/SwingSignalTest.java app/src/main/java/com/scalper/pro/L2Signal.java tests/L2SignalTest.java
           java -cp "$RUNNER_TEMP/swing-tests" com.scalper.pro.SwingSignalTest
           java -cp "$RUNNER_TEMP/swing-tests" com.scalper.pro.L2SignalTest
@@ -81,6 +82,12 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk | tee "$RUNNER_TEMP/signature.txt"
           grep -qi '2487f30ab1e34da24b877e6c963cc5932eb00592f397011f9853ff59b3d14dfa' "$RUNNER_TEMP/signature.txt"
+
+      - name: Verify package and version
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/package.txt"
+          head -1 "$RUNNER_TEMP/package.txt"
+          grep -q "name='com.swingblue.paper' versionCode='13' versionName='0.9'" "$RUNNER_TEMP/package.txt"
 
       - name: Upload APK
         id: upload-apk

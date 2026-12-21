@@ -20,7 +20,7 @@ final class BinanceNetwork {
  static JSONArray klines(Context ctx,String name,String tf,int count,String prefix)throws Exception{
   String key=name+":"+tf;Object lock=locks.computeIfAbsent(key,k->new Object());synchronized(lock){
    JSONArray old=bars.get(key);long now=System.currentTimeMillis(),period=interval(tf),current=now/period*period;
-   if(old!=null&&old.length()>=count&&old.getJSONArray(old.length()-1).getLong(0)==current)return tail(old,count);
+   if(old!=null&&old.length()>=count&&valid(old,count,period,current))return tail(old,count);
    String path="/fapi/v1/klines?symbol="+name+"&interval="+tf;
    JSONArray result;
    if(old!=null&&old.length()>=count&&current-old.getJSONArray(old.length()-1).getLong(0)<period*12){
@@ -28,9 +28,18 @@ final class BinanceNetwork {
     JSONArray add=new JSONArray(get(ctx,path+"&startTime="+start+"&limit="+Math.max(2,(current-start)/period+1),prefix));
     TreeMap<Long,JSONArray> ordered=new TreeMap<>();for(int i=0;i<old.length();i++)ordered.put(old.getJSONArray(i).getLong(0),old.getJSONArray(i));for(int i=0;i<add.length();i++)ordered.put(add.getJSONArray(i).getLong(0),add.getJSONArray(i));result=new JSONArray();for(JSONArray x:ordered.values())result.put(x);result=tail(result,Math.max(count,old.length()));
    }else result=new JSONArray(get(ctx,path+"&limit="+count,prefix));
-   if(result.length()<count||result.getJSONArray(result.length()-1).getLong(0)<current)throw new IOException("확정봉 갱신 대기");
+   // Reject holes, stale and future candles; replace an invalid incremental window with a full window.
+   if(!valid(result,count,period,current)){
+    result=new JSONArray(get(ctx,path+"&limit="+count,prefix));
+    if(!valid(result,count,period,current))throw new IOException("확정봉 갱신 대기/불연속");
+   }
    bars.put(key,result);return tail(result,count);
   }
+ }
+ static boolean valid(JSONArray a,int count,long period,long current)throws JSONException{
+  if(a.length()<count||a.getJSONArray(a.length()-1).getLong(0)!=current)return false;
+  for(int i=Math.max(1,a.length()-count+1);i<a.length();i++)if(a.getJSONArray(i).getLong(0)-a.getJSONArray(i-1).getLong(0)!=period)return false;
+  return true;
  }
  static JSONArray tail(JSONArray a,int n)throws JSONException{JSONArray r=new JSONArray();for(int i=Math.max(0,a.length()-n);i<a.length();i++)r.put(a.get(i));return r;}
  static volatile long rateLimitUntil=0;
@@ -44,7 +53,7 @@ final class BinanceNetwork {
   // Diagnostics contain only public endpoint paths and exception types, never secrets.
   String endpoint=path.split("\\?")[0];
   boolean priceRequest=prefix.equals("risk")||prefix.equals("manualClose")||prefix.equals("manual")&&endpoint.endsWith("/ticker/price");
-  int attempts=priceRequest?1:3;
+  int attempts=priceRequest||prefix.startsWith("engine_")?1:3;
   for(int attempt=0;attempt<attempts;attempt++){
    HttpURLConnection c=null;
    p.edit().putInt(prefix+"Retry",attempt).apply();

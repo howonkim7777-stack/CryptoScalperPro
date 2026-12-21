@@ -17,6 +17,11 @@ public class AnalysisService extends Service {
  final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
  final ScheduledExecutorService riskTimer=Executors.newSingleThreadScheduledExecutor(), fundingTimer=Executors.newSingleThreadScheduledExecutor();
  volatile boolean stopping=false;
+ final ExecutorService readers=Executors.newFixedThreadPool(WATCH.length);
+ final ScheduledExecutorService oiTimer=Executors.newSingleThreadScheduledExecutor();
+ final ScheduledExecutorService uptimeTimer=Executors.newSingleThreadScheduledExecutor();
+ volatile long lastCompleteScan=0;volatile boolean completeScan=false;
+ long uptimeAt=0;
  @Override public void onCreate(){super.onCreate();
   NotificationChannel c=new NotificationChannel(CHANNEL,"Swing Blue 모의투자 자동운영",NotificationManager.IMPORTANCE_LOW);
   ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);
@@ -24,7 +29,9 @@ public class AnalysisService extends Service {
   b.setSmallIcon(com.scalper.pro.R.drawable.ic_swing_blue).setContentTitle("SWING BLUE V0.9").setContentText("L2 시장 자동전환 · K1/J1 · 실제 주문 없음").setOngoing(true);
   Intent open=new Intent(this,MainActivity.class);PendingIntent tap=PendingIntent.getActivity(this,901,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.setContentIntent(tap);
   startForeground(901,b.build());
-  timer.scheduleWithFixedDelay(()->{synchronized(ENGINE_LOCK){if(!stopping)try{tick();}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}}},0,15,TimeUnit.SECONDS);
+  timer.scheduleWithFixedDelay(()->{synchronized(ENGINE_LOCK){if(!stopping)try{tick();}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}}},0,5,TimeUnit.SECONDS);
+  oiTimer.scheduleWithFixedDelay(()->{if(stopping)return;SharedPreferences p=getSharedPreferences(PREF,0);if(!Upgrade122.state(p).optBoolean("running"))return;for(String n:WATCH){if(stopping)return;try{L2Market.oi(this,n,"oi_"+n);}catch(Exception ignored){}}},10,60,TimeUnit.SECONDS);
+  uptimeTimer.scheduleWithFixedDelay(()->{try{sampleUptime();}catch(Exception ignored){}},0,5,TimeUnit.SECONDS);
   fundingTimer.scheduleWithFixedDelay(()->{try{fundingTick();}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("fundingError",String.valueOf(e.getMessage())).apply();}},5,60,TimeUnit.SECONDS);
   riskTimer.scheduleWithFixedDelay(()->{if(!stopping)try{riskTick();}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("riskError",e.toString()).apply();}},0,3,TimeUnit.SECONDS);
  }
@@ -83,15 +90,24 @@ public class AnalysisService extends Service {
   if(s.optBoolean("dailyGuard",true)&&s.optDouble("dayStartEquity",100)>0&&equity(s,ps)<=s.optDouble("dayStartEquity")*.9)s.put("blockedUntil",day+86400000L);
   if(!s.optBoolean("dailyGuard",true))s.put("blockedUntil",0);
  }
- void timing(SharedPreferences pref,long now){
-  if(pref.getLong("engineSessionStart",0)==0)pref.edit().putLong("engineSessionStart",now).apply();
-  long last=pref.getLong("v122_lastTick",0),delta=last>0&&now-last<180000?now-last:0;
-  boolean failed=!pref.getString("engineNetError","").isEmpty();
-  SharedPreferences.Editor t=pref.edit().putLong("v122_lastTick",now).putLong("v122_active",pref.getLong("v122_active",0)+delta);
-  if(failed){t.putLong("v122_outage",pref.getLong("v122_outage",0)+delta);long began=pref.getLong("v122_outageStart",0);if(began==0)t.putLong("v122_outageStart",now);else if(now-began>=900000&&!Upgrade122.enabled(pref,"bypass",false))t.putBoolean("networkSafetyPause",true).putLong("networkSafetyPauseTime",now);}
-  else if(pref.getLong("v122_outageStart",0)>0){t.putLong("v122_lastOutage",Math.max(0,now-pref.getLong("v122_outageStart",now))).remove("v122_outageStart").putBoolean("networkSafetyPause",false);}
-  t.putLong("serviceHeartbeat",now).putString("serviceError","").apply();
+ void sampleUptime(){
+  SharedPreferences p=getSharedPreferences(PREF,0);
+  synchronized(Upgrade122.class){
+   if(stopping)return;JSONObject s=Upgrade122.state(p);if(!s.optBoolean("running")||s.optBoolean("systemStopped")){uptimeAt=0;return;}
+   long now=System.currentTimeMillis(),mono=android.os.SystemClock.elapsedRealtime(),delta=uptimeAt==0?0:Math.min(10000,Math.max(0,mono-uptimeAt));uptimeAt=mono;
+   boolean good=completeScan&&now-lastCompleteScan<90000;
+   long total=p.getLong("v122_active",0)+delta;
+   long outage=p.getLong("v122_outage",0)+(good?0:delta);
+   SharedPreferences.Editor e=p.edit().putLong("v122_active",total).putLong("v122_outage",Math.min(total,outage));
+   if(p.getLong("engineSessionStart",0)==0)e.putLong("engineSessionStart",now);
+   long start=p.getLong("v122_outageStart",0);
+   if(!good){if(start==0)e.putLong("v122_outageStart",now);else if(now-start>=900000&&!Upgrade122.enabled(p,"bypass",false))e.putBoolean("networkSafetyPause",true);}
+   else {if(start>0)e.putLong("v122_lastOutage",now-start).putLong("reconnectCount131",p.getLong("reconnectCount131",0)+1).remove("v122_outageStart");e.putBoolean("networkSafetyPause",false);}
+   if(good&&Upgrade122.entryAllowed(p)&&"AUTO".equals(mode(s)))e.putLong("tradable131",p.getLong("tradable131",0)+delta);
+   e.putLong("serviceHeartbeat",now).apply();
+  }
  }
+ static String mode(JSONObject s){return "MANUAL".equals(s.optString("tradeMode131"))?"MANUAL":"AUTO";}
  static boolean sameEpoch(SharedPreferences p,long e){return p.getLong("swing_epoch",0)==e;}
  static void persist(SharedPreferences p,JSONObject s)throws JSONException{
   SharedPreferences.Editor e=p.edit();JSONObject gates=s.optJSONObject("pendingRiskPrefs");
@@ -158,12 +174,13 @@ public class AnalysisService extends Service {
   (dir==0?MANUAL_CLOSE:MANUAL).execute(()->{
    String result;try{
     if(!validSymbol(name))throw new IOException("지원하지 않는 종목");
-    double atr=0;
+    double atr=0;boolean manualOiOK=false;
     if(dir!=0){
      // Keep the strategy/risk gates, but refresh held marks before testing freshness.
      JSONObject s=Upgrade122.state(pref);
-     L2Market.Data d=L2Market.read(app,name,"manual");atr=d.decision.atr;
-     if(s.optBoolean("oiEnabled",false)){long at=d.minute/(5*L2Signal.M)*5*L2Signal.M;double recent=L2Market.oiAt(d.oi,at-15*L2Signal.M),old=L2Market.oiAt(d.oi,at-75*L2Signal.M);if(!L2Signal.oiAllowed(recent,old))throw new IOException("OI 증가율 부족 또는 미수신");}
+     if(!mode(s).equals("MANUAL"))throw new IOException("AUTO 모드 · 수동진입 금지");
+     L2Market.Data d=L2Market.read(app,name,"manual",s.optBoolean("oiEnabled",false));atr=d.decision.atr;
+     if(s.optBoolean("oiEnabled",false)){long at=d.minute/(5*L2Signal.M)*5*L2Signal.M;double recent=L2Market.oiAt(d.oi,at-15*L2Signal.M),old=L2Market.oiAt(d.oi,at-75*L2Signal.M);manualOiOK=L2Signal.oiAllowed(recent,old);if(!manualOiOK)throw new IOException("OI 증가율 부족 또는 미수신");}
     }
     Map<String,Quote> quotes=dir==0?Collections.singletonMap(name,ticker(app,name,"manualClose")):tickers(app,"manual");
     synchronized(Upgrade122.class){
@@ -174,19 +191,20 @@ public class AnalysisService extends Service {
       double execution=quote.price;long qt=quote.time;if(p.optLong("lastMarkTime",0)>qt&&SwingRisk.quoteFresh(p.optLong("lastMarkTime",0),t)&&SwingRisk.positive(p.optDouble("lastLiveQuote"))){qt=p.optLong("lastMarkTime");execution=p.optDouble("lastLiveQuote");}
       updateMark(p,execution,qt);close(s,ps,p,execution,t,"수동청산",false,pref);clearAfterManual(s,name,"수동청산 완료",t);result=name+" 수동청산 완료";}
      else{
+      if(!mode(s).equals("MANUAL"))throw new IOException("AUTO 모드 · 수동진입 금지");if(s.optBoolean("oiEnabled")&&!manualOiOK)throw new IOException("OI 필터 변경 · 재시도");
       // Refresh with the same live quote batch; a stale holding cannot hide a risk or block indefinitely.
       for(int i=ps.length()-1;i>=0;i--){JSONObject p=ps.optJSONObject(i);if(p==null)continue;Quote q=quotes.get(p.optString("n"));if(q!=null&&SwingRisk.quoteFresh(q.time,t)&&q.time>=p.optLong("lastMarkTime",0)){
        updateMark(p,q.price,q.time);setTargets(s,p);
        if(s.optBoolean("running")&&!s.optBoolean("systemStopped")){String reason=riskReason(s,p,q.price);if(!reason.isEmpty()){close(s,ps,p,q.price,t,reason,false,pref);clearAfterManual(s,p.optString("n"),reason,t);}}
       }}
-      dayRisk(s,ps,t);persist(pref,s);double m=margin(s,ps);String block=entryBlock(pref,s,ps,name,dir,t,m);
+      dayRisk(s,ps,t);persist(pref,s);double m=margin(s,ps);String block=!mode(s).equals("MANUAL")?"AUTO 모드 · 수동진입 금지":entryBlock(pref,s,ps,name,dir,t,m);
       if(block.isEmpty())block=cooldown(s,name,"MANUAL",t);if(!block.isEmpty())throw new IOException(block);
       double price=SwingRisk.marketEntry(quote.price,dir);JSONObject ind=new JSONObject();ind.put("targetPrice",quote.price);ind.put("entrySlippage",.02);
       ps.put(newPosition(s,name,dir,price,quote.price,m,t,quote.time,atr,ind,true,false));clearAfterManual(s,name,"수동 "+(dir>0?"LONG":"SHORT")+" 진입",t);result=name+" 수동 "+(dir>0?"LONG":"SHORT")+" 진입 완료";}
      dayRisk(s,ps,t);updateEquity(s,ps,t,true);persist(pref,s);
     }
    }catch(Exception e){result="수동 매매 실패 · "+e.getMessage();}
-   pref.edit().putString("manualResult",result).putLong("manualResultTime",System.currentTimeMillis()).apply();
+   if(sameEpoch(pref,epoch))pref.edit().putString("manualResult",result).putLong("manualResultTime",System.currentTimeMillis()).apply();
    final String msg=result;new Handler(Looper.getMainLooper()).post(()->cb.accept(msg));
   });
  }
@@ -238,13 +256,33 @@ public class AnalysisService extends Service {
  void tick()throws Exception{
   SharedPreferences pref=getSharedPreferences(PREF,0);JSONObject initial=Upgrade122.state(pref);
   if(!pref.getBoolean("l2_reset_done",false)||!initial.optBoolean("running")||initial.optBoolean("systemStopped")){stopSelf();return;}
-  final long epoch=pref.getLong("swing_epoch",0);long now=System.currentTimeMillis();timing(pref,now);
+  final long epoch=pref.getLong("swing_epoch",0);long now=System.currentTimeMillis();long minuteClose=now/L2Signal.M*L2Signal.M;
+  if(now-minuteClose>55000)return;
+  boolean oiEnabled=initial.optBoolean("oiEnabled",false);
   int analyzed=0,prepared=0,eligible=0,entered=0,trends=0;
   ArrayList<L2Market.Data> candidates=new ArrayList<>();ArrayList<String> names=new ArrayList<>();
+  Map<String,Future<L2Market.Data>> requests=new LinkedHashMap<>();
+  for(String name:WATCH)requests.put(name,readers.submit(()->L2Market.read(this,name,"engine_"+name,oiEnabled)));
+  // All successes are evaluated before the common minute expires. Slow symbols are
+  // isolated; no historical fill and no priority inversion among same-minute successes.
+  long deadline=Math.min(minuteClose+L2Signal.M-1500,now+25000);
+  Map<String,L2Market.Data> ready=new LinkedHashMap<>();Map<String,String> errors=new LinkedHashMap<>();
+  while(!requests.isEmpty()&&!stopping&&sameEpoch(pref,epoch)){
+   Iterator<Map.Entry<String,Future<L2Market.Data>>> it=requests.entrySet().iterator();
+   while(it.hasNext()){Map.Entry<String,Future<L2Market.Data>> e=it.next();if(!e.getValue().isDone())continue;
+    try{L2Market.Data d=e.getValue().get();if(d.minuteClose!=minuteClose)throw new IOException("공통 확정봉 시각 변경");ready.put(e.getKey(),d);}catch(Exception ex){Throwable cause=ex.getCause()==null?ex:ex.getCause();errors.put(e.getKey(),String.valueOf(cause.getMessage()));}it.remove();}
+   if(requests.isEmpty()||System.currentTimeMillis()>=deadline)break;
+   Thread.sleep(40);
+  }
+  for(Map.Entry<String,Future<L2Market.Data>> e:requests.entrySet()){e.getValue().cancel(true);errors.put(e.getKey(),"분석 지연 · 다음 최신봉 재검증");}
+  completeScan=ready.size()==WATCH.length;lastCompleteScan=System.currentTimeMillis();
+  if(!sameEpoch(pref,epoch)||stopping)return;
+  SharedPreferences.Editor net=pref.edit().putLong("lastScanMs131",lastCompleteScan-now).putString("engineNetError",errors.isEmpty()?"":"일부 종목 조회 실패").putString("serviceError",errors.isEmpty()?"":errors.toString());
+  if(completeScan)net.putLong("engineLastOk",lastCompleteScan);net.apply();
   for(String name:WATCH){
    if(stopping||!sameEpoch(pref,epoch)||!Upgrade122.state(pref).optBoolean("running"))return;
    try{
-    L2Market.Data d=L2Market.read(this,name,"engine");
+    L2Market.Data d=ready.get(name);if(d==null){synchronized(Upgrade122.class){if(!sameEpoch(pref,epoch))return;Upgrade122.blocked(pref,name,minuteClose,errors.getOrDefault(name,"").contains("분석 지연")?"분석 지연":"통신 조회 실패");}continue;}
     synchronized(Upgrade122.class){
      if(stopping||!sameEpoch(pref,epoch))return;JSONObject s=Upgrade122.state(pref);if(!s.optBoolean("running"))return;
      JSONArray ps=getArray(s,"positions");JSONObject st=getObject(getObject(s,"swingSignals"),name),pos=held(ps,name),c=d.snapshot(name);L2Signal.Decision a=d.decision;
@@ -255,29 +293,29 @@ public class AnalysisService extends Service {
       if(pos.optBoolean("pendingChannel")){if(L2Signal.F>0&&a.exitAt==d.minute&&a.exit==-dir&&d.minuteClose==System.currentTimeMillis()/L2Signal.M*L2Signal.M){updateMark(pos,d.price,d.minuteClose);close(s,ps,pos,d.price,d.minuteClose,"4h 역방향 10봉 채널 청산",false,pref);st.put("last1",d.minute);c.put("why","채널 청산 완료");pos=null;}else c.put("why","채널 청산 대기 · 최신 시장가");}
       if(pos!=null){pos.put("lastExit4",Math.max(last,a.exitAt));c.put("why",pos.optBoolean("pendingChannel")?"채널 청산 대기":"보유 · 원래 전략 청산 감시");}
      }
-     if(a.dir!=0&&d.minute>st.optLong("last1",0)&&d.minuteClose==System.currentTimeMillis()/L2Signal.M*L2Signal.M&&pos==null){
+     if(a.dir!=0&&d.minute>st.optLong("last1",0)&&pos==null){
       candidates.add(d);names.add(name);
      }else if(d.minute>st.optLong("last1",0))st.put("last1",d.minute);
-     if(pos==null&&a.dir==0&&d.display.state==0)Upgrade122.blocked(pref,name,d.minute,"시장 상태 진입 금지");
+     if(pos==null&&a.dir==0)L2Diagnostics.blocks(pref,name,c);
      replaceSnapshot(s,c);persist(pref,s);analyzed++;
     }
-   }catch(Exception e){pref.edit().putString("serviceError",name+": "+e.getMessage()).apply();if(!pref.getString("engineNetError","").isEmpty())break;}
+   }catch(Exception e){pref.edit().putString("serviceError",name+": "+e.getMessage()).apply();}
   }
   // Same-time candidate priority uses the original 4h/1h ADX; stale fills are rejected.
   ArrayList<Integer> order=new ArrayList<>();for(int i=0;i<candidates.size();i++)order.add(i);
   order.sort((i,j)->{L2Market.Data x=candidates.get(i),y=candidates.get(j);double ax=x.decision.state==1?x.decision.adx:x.h.adx[x.h.at(x.minute)],ay=y.decision.state==1?y.decision.adx:y.h.adx[y.h.at(y.minute)];return Double.compare(ay,ax);});
   synchronized(Upgrade122.class){
-   if(!sameEpoch(pref,epoch))return;JSONObject s=Upgrade122.state(pref);if(!s.optBoolean("running"))return;JSONArray ps=getArray(s,"positions");
+   if(stopping||!sameEpoch(pref,epoch))return;JSONObject s=Upgrade122.state(pref);if(!s.optBoolean("running")||s.optBoolean("systemStopped"))return;JSONArray ps=getArray(s,"positions");
    for(int index:order){L2Market.Data d=candidates.get(index);String name=names.get(index);L2Signal.Decision a=d.decision;JSONObject st=getObject(getObject(s,"swingSignals"),name),c=d.snapshot(name);if(d.minute<=st.optLong("last1",0))continue;st.put("last1",d.minute);
-    long t=System.currentTimeMillis();dayRisk(s,ps,t);double m=margin(s,ps);String strategy=a.state==2?"K1":"J1";String block=entryBlock(pref,s,ps,name,a.dir,t,m);
+    long t=System.currentTimeMillis();dayRisk(s,ps,t);double m=margin(s,ps);String strategy=a.state==2?"K1":"J1";String block=!mode(s).equals("AUTO")?"MANUAL 모드 · 자동진입 금지":entryBlock(pref,s,ps,name,a.dir,t,m);
     if(d.minuteClose!=t/L2Signal.M*L2Signal.M)block="확정봉 지연 · 소급 체결 금지";else if(block.isEmpty())block=cooldown(s,name,strategy,t);
     if(block.isEmpty()&&s.optBoolean("oiEnabled",false)&&!d.oiOK)block=Double.isFinite(d.recent)&&Double.isFinite(d.old)?"OI 증가율 부족":"OI 데이터 미수신";
     if(block.isEmpty()){eligible++;c.put("strategy",strategy);c.put("entrySlippage",.02);c.put("targetPrice",d.price);if(Double.isFinite(d.recent)&&Double.isFinite(d.old)){c.put("oiRecent",d.recent);c.put("oiOld",d.old);}
-     ps.put(newPosition(s,name,a.dir,SwingRisk.marketEntry(d.price,a.dir),d.price,m,d.minuteClose,t,a.atr,c,false,false));c.put("why",strategy+" · 1분 확정가 모의진입");entered++;
-    }else{Upgrade122.blocked(pref,name,d.minute,block);c.put("why",block);}
+     c.put("fillProcessedAt",t);ps.put(newPosition(s,name,a.dir,SwingRisk.marketEntry(d.price,a.dir),d.price,m,d.minuteClose,t,a.atr,c,false,false));c.put("why",strategy+" · 1분 확정가 모의진입");L2Diagnostics.trace(s,name,d,"filled","",t);entered++;
+    }else{Upgrade122.blocked(pref,name,d.minute,block);c.put("why",block);L2Diagnostics.trace(s,name,d,"blocked",block,t);}
     replaceSnapshot(s,c);
    }
-   s.put("diagAnalyzed",analyzed);s.put("diagTrend",trends);s.put("diagRsi",prepared);s.put("diagEligible",eligible);s.put("diagEntered",entered);s.put("diagTime",now);s.put("lastScan",now);
+   JSONObject failures=new JSONObject();for(Map.Entry<String,String> e:errors.entrySet())failures.put(e.getKey(),e.getValue());s.put("analysisErrors131",failures);s.put("scanMs131",System.currentTimeMillis()-now);s.put("diagAnalyzed",analyzed);s.put("diagTrend",trends);s.put("diagRsi",prepared);s.put("diagEligible",eligible);s.put("diagEntered",entered);s.put("diagTime",now);s.put("lastScan",now);
    if(analyzed==WATCH.length)pref.edit().putBoolean("networkSafetyPause",false).apply();if(analyzed==0)Upgrade122.blocked(pref,"NETWORK",now/60000,"통신 조회 실패");
    updateEquity(s,ps,System.currentTimeMillis(),true);persist(pref,s);pref.edit().putLong("serviceHeartbeat",System.currentTimeMillis()).commit();
   }
@@ -306,6 +344,6 @@ public class AnalysisService extends Service {
  }
  @Override public int onStartCommand(Intent intent,int flags,int startId){return START_STICKY;}
  @Override public void onTimeout(int startId,int fgsType){getSharedPreferences(PREF,0).edit().putString("serviceError","Android dataSync foreground service time limit reached").apply();stopSelf();}
- @Override public void onDestroy(){stopping=true;timer.shutdownNow();riskTimer.shutdownNow();fundingTimer.shutdownNow();getSharedPreferences(PREF,0).edit().remove("v122_lastTick").apply();super.onDestroy();}
+ @Override public void onDestroy(){stopping=true;timer.shutdownNow();riskTimer.shutdownNow();fundingTimer.shutdownNow();readers.shutdownNow();oiTimer.shutdownNow();uptimeTimer.shutdownNow();getSharedPreferences(PREF,0).edit().remove("v122_lastTick").apply();super.onDestroy();}
  @Override public IBinder onBind(Intent i){return null;}
 }
