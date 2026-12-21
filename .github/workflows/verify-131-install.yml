@@ -36,8 +36,18 @@ jobs:
           "$sdk/cmdline-tools/latest/bin/sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
           if [ ! -e /dev/kvm ]; then echo "::error::KVM unavailable on runner"; exit 1; fi
           sudo chmod 666 /dev/kvm
-          echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name swing131 --package 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/swing-avd"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/swing-android-user"
+          mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME" "$HOME/.android"
+          echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name swing131 --path "$ANDROID_AVD_HOME/swing131.avd" --package 'system-images;android-35;google_apis;x86_64'
+          # Normalize the locator for the emulator even if avdmanager uses a different home.
+          printf 'avd.ini.encoding=UTF-8\npath=%s/swing131.avd\npath.rel=swing131.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/swing131.ini"
+          test -f "$ANDROID_AVD_HOME/swing131.avd/config.ini"
+          "$sdk/emulator/emulator" -list-avds | grep -x swing131
           nohup "$sdk/emulator/emulator" -avd swing131 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emu_pid=$!
+          sleep 5
+          kill -0 "$emu_pid" || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
           export PATH="$sdk/platform-tools:$PATH"
           echo "$sdk/platform-tools" >> "$GITHUB_PATH"
           timeout 240 "$sdk/platform-tools/adb" wait-for-device
