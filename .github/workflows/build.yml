@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, v072-red-development, v073-red-development, v0731-stability, v081-development, v081-crashfix, v081-recovery-isolated, v081-entry-audit, v082-cross-strategy, v084-simple-macd, v0841-network-fix, v085-blue, v085-blue-restore-test, v085-blue-restoresafe-update, v085-blue-118-diagnostics, v085-blue-119-maritime-15min, v085-blue-120-maritime-regime, v085-blue-121-readonly-scanner, v085-blue-122-integrated, v085-blue-122-ui, v085-blue-123-ema2099]
+    branches: [main, v072-red-development, v073-red-development, v0731-stability, v081-development, v081-crashfix, v081-recovery-isolated, v081-entry-audit, v082-cross-strategy, v084-simple-macd, v0841-network-fix, v085-blue, v085-blue-restore-test, v085-blue-restoresafe-update, v085-blue-118-diagnostics, v085-blue-119-maritime-15min, v085-blue-120-maritime-regime, v085-blue-121-readonly-scanner, v085-blue-122-integrated, v085-blue-122-ui, v085-blue-123-ema2099, v085-blue-124-ema2099]
     paths:
       - 'app/**'
       - 'build.gradle'
@@ -105,7 +105,7 @@ jobs:
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: CryptoScalperPro_0.85.123_EMA2099_SIGNED_APK
+          name: CryptoScalperPro_0.85.124_EMA2099_SIGNED_APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 

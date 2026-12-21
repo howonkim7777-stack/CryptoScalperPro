@@ -8,7 +8,8 @@ public final class Ema2099SelfTest {
   Ema2099.Config cfg=Ema2099.Config.preset(c[1]);
   Ema2099.Result r=Ema2099.evaluate(f,t,cfg,sig+1000,0);
   check(r.valid && r.side==side && r.cross==cross && r.signal==sig && r.ready(sig+1000),Arrays.toString(c)+" actual cross="+r.cross+" signal="+r.signal+" "+r.reason);
-  check(!r.ready(sig+60000),"no stale signal fill");
+  check(r.ready(sig+60000),"60s restriction removed for still-fresh signal");
+  check(!r.ready(sig+Ema2099.M5),"stale closed bar blocks fill");
   check(!Ema2099.evaluate(f,t,cfg,sig+1000,cross+1).active,"reset excludes old cross");
   ArrayList<Ema2099.Bar> gap=new ArrayList<>(f);gap.remove(15);
   check(!Ema2099.evaluate(gap,t,cfg,sig+1000,0).valid,"gap blocks entry");
@@ -24,11 +25,17 @@ public final class Ema2099SelfTest {
   }
   run(c,f,t);check(++n==6,"all six cases");
   Ema2099.Config cfg=Ema2099.Config.preset("A");
-  check(cfg.lev==2 && cfg.tp==.06 && cfg.sl==.025 && cfg.slope==.25 && cfg.depth==1.5 && cfg.window==240 && cfg.adx==20,"A defaults");
+  check(cfg.lev==2 && cfg.tp==.06 && cfg.sl==.025 && cfg.slope==.15 && cfg.weak==.05 && cfg.approach==.25 && cfg.depth==1.5 && cfg.window==240 && cfg.adx==20,"A defaults");
   check(Ema2099.touched(1,100,2,.06,.025,103,99)==1,"long TP");
   check(Ema2099.touched(1,100,2,.06,.025,103,98.75)==-1,"ambiguous bar stop first");
   check(Ema2099.touched(-1,100,2,.06,.025,101.25,97)==-1,"short stop first");
   check(Ema2099.touched(-1,100,2,.06,.025,101,97)==1,"short TP");
-  System.out.println("EMA20/99 replay and risk checks passed.");
+  check(Ema2099.slopeType(1,.15,.16,.15,.05)==1,"A long");
+  check(Ema2099.slopeType(1,.06,.05,.15,.05)==2,"B long");
+  check(Ema2099.slopeType(-1,-.15,-.16,.15,.05)==1,"A short");
+  check(Ema2099.slopeType(-1,-.06,-.05,.15,.05)==2,"B short");
+  check(Ema2099.slopeType(-1,-.06,-.07,.15,.05)==0,"weak short decreasing");
+  check(Ema2099.opposite(1,1,-1)&&Ema2099.opposite(-1,-1,1),"opposite crosses");
+  System.out.println("#124 EMA20/99 replay and risk checks passed.");
  }
 }

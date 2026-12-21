@@ -9,18 +9,18 @@ final class Ema2099 {
   Bar(long o,long e,double hi,double lo,double cl){open=o;end=e;h=hi;l=lo;c=cl;}
  }
  static final class Config {
-  final String mode; final int lev,window; final double slope,depth,adx,tp,sl;
+  final String mode; final int lev,window; final double slope,weak,approach,depth,adx,tp,sl;
   final boolean slopeOn,adxOn;
-  Config(String m,int v,double s,double d,int w,double a,double t,double l,boolean so,boolean ao){
-   mode=m;lev=v;slope=s;depth=d;window=w;adx=a;tp=t;sl=l;slopeOn=so;adxOn=ao;
+  Config(String m,int v,double s,double weak,double approach,double d,int w,double a,double t,double l,boolean so,boolean ao){
+   mode=m;lev=v;slope=s;this.weak=weak;this.approach=approach;depth=d;window=w;adx=a;tp=t;sl=l;slopeOn=so;adxOn=ao;
   }
-  static Config preset(String m){return "B".equals(m)?new Config("B",2,.20,1.5,120,20,.06,.025,true,true):"C".equals(m)?new Config("C",2,.30,1.25,240,25,.05,.03,true,true):new Config("A",2,.25,1.5,240,20,.06,.025,true,true);}
+  static Config preset(String m){return "B".equals(m)?new Config("B",2,.15,.05,.25,1.5,120,20,.06,.025,true,true):"C".equals(m)?new Config("C",2,.15,.05,.25,1.25,240,25,.05,.03,true,true):new Config("A",2,.15,.05,.25,1.5,240,20,.06,.025,true,true);}
  }
  static final class Result {
-  int side;long cross,signal,bar5,bar15,expires;double ema20,ema99,slope,adx,atr,crossAtr,advance,depth;
-  boolean advanceOk,depthOk,slopeOk,adxOk,recovered,active,valid;
+  int side;long cross,signal,bar5,bar15,expires;double ema20,ema99,slope,prevSlope,adx,atr,crossAtr,advance,depth,approachDistance=Double.NaN,crossSlope=Double.NaN,crossPrevSlope=Double.NaN,maxSlope=Double.NaN; long firstAdvance,firstDepth,firstApproach,firstSlope,firstAdx,firstRecovery,firstSignal; final List<double[]> slopeHistory=new ArrayList<>();
+  boolean advanceOk,depthOk,atrDepthOk,approachOk,slopeOk,adxOk,recovered,active,valid; int slopeType;
   String reason="교차 대기";
-  boolean ready(long now){return valid&&active&&signal>0&&now>=signal&&now<signal+60000&&now<=expires+59999;}
+  boolean ready(long now){return valid&&active&&signal>0&&now>=signal&&now<=expires&&now<bar5+2*M5&&now<bar15+2*M15;}
  }
  static double[] ema(double[] x,int n){
   double[] t=new double[x.length];if(x.length==0)return t;
@@ -53,36 +53,63 @@ final class Ema2099 {
   Result r=new Result();
   if(!contiguous(five,M5,now)||!contiguous(fifteen,M15,now)){r.reason="확정봉 누락/최신성";return r;}
   double[] t=close(fifteen),f=close(five),e20=ema(t,20),e99=ema(t,99),e5=ema(f,20);
-  double[][] v=indicators(fifteen);double[] atr=v[0],adx=v[1];int last=t.length-1;
+  double[][] v=indicators(fifteen);double[] atr=v[0],adx=v[1],atr5=indicators(five)[0];int last=t.length-1;
   r.valid=true;r.bar5=five.get(five.size()-1).open;r.bar15=fifteen.get(last).open;
-  r.ema20=e20[last];r.ema99=e99[last];r.atr=atr[last];r.adx=adx[last];r.slope=(e99[last]-e99[last-4])/atr[last];
+  r.ema20=e20[last];r.ema99=e99[last];r.atr=atr[last];r.adx=adx[last];r.slope=slope(e99,atr,last);r.prevSlope=slope(e99,atr,last-1);
   int old=0,cross=-1;
   for(int j=0;j<t.length;j++){int d=e20[j]>e99[j]?1:e20[j]<e99[j]?-1:old;if(old!=0&&d!=old&&j>=4)cross=j;old=d;}
   if(cross<0){r.reason="교차 기록 없음";return r;}
   r.side=old;r.cross=fifteen.get(cross).end;r.expires=r.cross+cfg.window*60000L;r.crossAtr=atr[cross];
   if(r.cross<start){r.reason="새 테스트/전략 이후 교차 대기";return r;}
   if(r.crossAtr<=0||!Double.isFinite(r.crossAtr)||r.cross<five.get(0).open){r.reason="교차 구간 자료 부족";return r;}
-  r.active=now<=r.expires+59999;
-  double peak=t[cross],maxDepth=0;int ti=cross;
+  r.active=now<=r.expires;
+  r.crossSlope=slope(e99,atr,cross);r.crossPrevSlope=slope(e99,atr,cross-1);
+  for(int i=cross;i<t.length&&fifteen.get(i).end<=r.expires;i++){
+   double k=slope(e99,atr,i);if(!Double.isFinite(k))continue;
+   r.slopeHistory.add(new double[]{fifteen.get(i).end,k});
+   if(!Double.isFinite(r.maxSlope)||r.side*k>r.side*r.maxSlope)r.maxSlope=k;
+  }
+  double peak=t[cross],maxDepth=0;boolean approached=false;int ti=cross;
   for(int j=1;j<five.size();j++){
    Bar b=five.get(j);if(b.open<r.cross)continue;if(b.end>r.expires)break;
    while(ti+1<fifteen.size()&&fifteen.get(ti+1).end<=b.end)ti++;
    double hi=r.side==1?b.h:b.l,lo=r.side==1?b.l:b.h;
    r.advance=r.side*(peak-t[cross])/r.crossAtr;
-   maxDepth=Math.max(maxDepth,r.side*(peak-lo)/r.crossAtr);r.depth=maxDepth;
-   double slope=(e99[ti]-e99[ti-4])/atr[ti];
-   r.advanceOk=r.advance>=.5;r.depthOk=r.depth>=cfg.depth;
-   r.slopeOk=!cfg.slopeOn||r.side*slope>=cfg.slope;
+   r.advanceOk=r.advance>=.5;
+   if(r.advanceOk&&r.firstAdvance==0)r.firstAdvance=b.end;
+   if(r.advanceOk){
+    maxDepth=Math.max(maxDepth,r.side*(peak-lo)/r.crossAtr);
+    r.approachDistance=Double.isFinite(atr5[j])&&atr5[j]>0?Math.max(0,Math.max(b.l-e5[j],e5[j]-b.h))/atr5[j]:Double.NaN;
+    approached|=Double.isFinite(r.approachDistance)&&r.approachDistance<=cfg.approach;
+   }
+   r.depth=maxDepth;r.atrDepthOk=r.advanceOk&&r.depth>=cfg.depth;r.approachOk=r.advanceOk&&approached;r.depthOk=r.atrDepthOk||r.approachOk;
+   r.slopeType=slopeType(r.side,slope(e99,atr,ti),slope(e99,atr,ti-1),cfg.slope,cfg.weak);
+   r.slopeOk=!cfg.slopeOn||r.slopeType>0;
    r.adxOk=!cfg.adxOn||adx[ti]>=cfg.adx;
-   r.recovered=r.side*(f[j]-f[j-1])>0&&r.side*(f[j]-e5[j])>=0;
-   if(r.signal==0&&r.advanceOk&&r.depthOk&&r.slopeOk&&r.adxOk&&r.recovered)r.signal=b.end;
-   if(r.side*(hi-peak)>0){peak=hi;maxDepth=0;}
+   r.recovered=r.side*(f[j]-f[j-1])>0;
+   if(r.atrDepthOk&&r.firstDepth==0)r.firstDepth=b.end;
+   if(r.approachOk&&r.firstApproach==0)r.firstApproach=b.end;
+   if(r.slopeType>0&&r.firstSlope==0)r.firstSlope=b.end;
+   if(adx[ti]>=cfg.adx&&r.firstAdx==0)r.firstAdx=b.end;
+   if(r.recovered&&r.firstRecovery==0)r.firstRecovery=b.end;
+   boolean pass=r.advanceOk&&r.depthOk&&r.slopeOk&&r.adxOk&&r.recovered;
+   if(pass&&r.firstSignal==0)r.firstSignal=b.end;
+   r.signal=pass?b.end:0; // latest candle only; no first-signal 60s latch
+   if(r.side*(hi-peak)>0){peak=hi;maxDepth=0;approached=false;}
   }
+  // The numerical values and filter checks must describe the same latest 15m bar.
+  r.slopeType=slopeType(r.side,r.slope,r.prevSlope,cfg.slope,cfg.weak);
+  r.slopeOk=!cfg.slopeOn||r.slopeType>0;r.adxOk=!cfg.adxOn||r.adx>=cfg.adx;
+  if(!r.slopeOk||!r.adxOk||!r.active||r.signal!=r.bar5+M5)r.signal=0;
   if(!r.active)r.reason="진입 유효시간 만료";
-  else if(r.signal>0)r.reason=r.ready(now)?"진입 조건 충족":"확정 신호 경과 · 추격 금지";
-  else {ArrayList<String> a=new ArrayList<>();if(!r.advanceOk)a.add("0.5 ATR 이동");if(!r.depthOk)a.add("되돌림");if(!r.slopeOk)a.add("EMA99 기울기");if(!r.adxOk)a.add("ADX");if(!r.recovered)a.add("5분봉 방향 회복");r.reason=String.join(" · ",a);if(r.reason.isEmpty())r.reason="확정봉 대기";}
+  else if(r.ready(now))r.reason="진입 조건 충족";
+  else {ArrayList<String> a=new ArrayList<>();if(!r.advanceOk)a.add("0.5 ATR 이동");if(!r.depthOk)a.add("ATR/EMA20 되돌림");if(!r.slopeOk)a.add("EMA99 기울기");if(!r.adxOk)a.add("ADX");if(!r.recovered)a.add("5분봉 방향 회복");r.reason=String.join(" · ",a);if(r.reason.isEmpty())r.reason="확정봉 대기";}
   return r;
  }
+ static double slope(double[] e,double[] atr,int i){return i>=4&&atr[i]>0?(e[i]-e[i-4])/atr[i]:Double.NaN;}
+ static int slopeType(int side,double cur,double prev,double strong,double weak){if(side==0||!Double.isFinite(cur))return 0;return (side*cur>=strong?1:0)|(side*cur>=weak&&side*cur>side*prev?2:0);}
+ static double provisional(double base,double close,int n){return base+(close-base)*2.0/(n+1);}
+ static boolean opposite(int side,double old,double cur){return Double.isFinite(old)&&Double.isFinite(cur)&&side*old>=0&&side*cur<0;}
  static double roe(int side,double entry,double mark,int lev){return side*(mark-entry)/entry*lev;}
  static int touched(int side,double entry,int lev,double tp,double sl,double high,double low){double bad=roe(side,entry,side==1?low:high,lev),good=roe(side,entry,side==1?high:low,lev);return bad<=-sl+1e-12?-1:good>=tp-1e-12?1:0;}
 }
