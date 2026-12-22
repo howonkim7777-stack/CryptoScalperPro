@@ -1,4 +1,4 @@
-name: CrossLab #101 R2 Paper Test
+name: "CrossLab #101 R2 Paper Test"
 on:
   push:
     branches: [crosslab-swing-v10-101-r2]
@@ -23,6 +23,7 @@ jobs:
           javac -d replay_classes app/src/main/java/com/crosslab/swingauto/Engine.java tests/EngineTest.java tests/R2Test.java
           java -cp replay_classes com.crosslab.swingauto.EngineTest
           java -cp replay_classes com.crosslab.swingauto.R2Test
+      - uses: android-actions/setup-android@v3
       - name: Install SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Build separate paper-test APK
