@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
  LinearLayout col(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
  LinearLayout row(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.HORIZONTAL);return v;}
  GradientDrawable shape(int fill,int border,int radius){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1),border);return d;}
- TextView tx(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);t.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY);return t;}
+ TextView tx(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
  void add(LinearLayout l,String s,int size,int color,boolean bold){TextView t=tx(s,size,color,bold);t.setPadding(0,dp(3),0,dp(3));l.addView(t);}
  void title(String s){TextView t=tx(s,15,ACCENT,true);t.setPadding(dp(2),dp(13),0,dp(5));content.addView(t);}
  LinearLayout card(LinearLayout parent){LinearLayout c=col();c.setPadding(dp(12),dp(10),dp(12),dp(10));c.setBackground(shape(PANEL,EDGE,14));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(5),0,dp(5));parent.addView(c,lp);return c;}
