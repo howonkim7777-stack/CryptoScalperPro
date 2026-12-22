@@ -18,6 +18,7 @@ final class TradeAlerts125 {
  static NotificationManager manager(Context c){return c.getSystemService(NotificationManager.class);}
  static void channels(Context c){
   NotificationManager n=manager(c);
+  NotificationChannel previousEntry=n.getNotificationChannel("entries");
   for(int i=0;i<IDS.length;i++){
    String id=IDS[i];if(n.getNotificationChannel(id)!=null)continue;
    NotificationChannel ch=new NotificationChannel(id,NAMES[i],i==0?NotificationManager.IMPORTANCE_LOW:NotificationManager.IMPORTANCE_HIGH);
@@ -26,6 +27,13 @@ final class TradeAlerts125 {
    ch.enableVibration(i!=0);
    if(i==0)ch.setSound(null,null);
    else ch.setSound(RingtoneManager.getDefaultUri(i==7||i==8||i==9?RingtoneManager.TYPE_ALARM:RingtoneManager.TYPE_NOTIFICATION),new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
+   // Preserve existing entry sound/vibration when splitting the legacy category.
+   if((i==1||i==2)&&previousEntry!=null){
+    ch.setImportance(previousEntry.getImportance());
+    ch.setSound(previousEntry.getSound(),previousEntry.getAudioAttributes());
+    if(previousEntry.getVibrationPattern()!=null)ch.setVibrationPattern(previousEntry.getVibrationPattern());
+    ch.enableVibration(previousEntry.shouldVibrate());
+   }
    n.createNotificationChannel(ch);
   }
  }
