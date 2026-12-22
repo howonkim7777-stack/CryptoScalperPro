@@ -1,10 +1,11 @@
-name: "CrossLab #102 Paper Research"
+name: "CrossLab #103 Purple Paper"
 on:
   push:
-    branches: [crosslab-swing-v10-102]
+    branches: [crosslab-swing-v10-103-purple-ui]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   paper-apk:
     runs-on: ubuntu-latest
@@ -17,31 +18,93 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Engine and migration tests
+      - name: Engine regression and genuine prior-source backup tests
+        shell: bash
         run: |
-          mkdir -p replay_classes prior_classes prior
+          mkdir -p replay_classes prior_classes prior old102 old102_classes
           git fetch --depth=1 origin 3ae7ec8b034544beb81bd5574c3cc944d1445032
           git show FETCH_HEAD:app/src/main/java/com/crosslab/swingauto/Engine.java > prior/Engine.java
           javac -d prior_classes prior/Engine.java tests/LegacyFixture.java
           java -cp prior_classes com.crosslab.swingauto.LegacyFixture prior/state.ser
-          javac -d replay_classes app/src/main/java/com/crosslab/swingauto/{Engine,AlertPolicy,StateTransfer,ResearchStats}.java tests/{EngineTest,R2Test,Upgrade102Test}.java
+          git fetch --depth=1 origin a0ab2eb9edb9860231e2d15b241da2cbd96468e0
+          for file in Engine StateTransfer ResearchStats; do git show FETCH_HEAD:app/src/main/java/com/crosslab/swingauto/$file.java > old102/$file.java; done
+          javac -d old102_classes old102/*.java tests/Backup103Fixture.java
+          java -cp old102_classes com.crosslab.swingauto.Backup103Fixture old102/state.clstate
+          python3 - <<'PY'
+          from pathlib import Path
+          before=Path('old102/Engine.java').read_text()
+          after=Path('app/src/main/java/com/crosslab/swingauto/Engine.java').read_text()
+          telemetry=[' // #103 read-only operational telemetry; not serialized or used for trading.\n',' public transient int processingAccount=-1;public transient long[] accountBeat;\n','  processingAccount=-1;\n','  if(accountBeat==null)accountBeat=new long[ACC.length];\n','   processingAccount=a.id;\n','   accountBeat[a.id]=System.currentTimeMillis();\n']
+          for line in telemetry: after=after.replace(line,'')
+          assert after==before, "The strategy changed beyond transient telemetry"
+          print("PASS #102 engine code identical after removing diagnostic-only telemetry")
+          PY
+          javac -d replay_classes app/src/main/java/com/crosslab/swingauto/{Engine,AlertPolicy,StateTransfer,ResearchStats,MarketDiagnostics,AlertRouting}.java tests/{EngineTest,R2Test,Upgrade102Test,Upgrade103Test}.java
           java -cp replay_classes com.crosslab.swingauto.EngineTest
           java -cp replay_classes com.crosslab.swingauto.R2Test
           java -cp replay_classes com.crosslab.swingauto.Upgrade102Test prior/state.ser
+          java -cp replay_classes com.crosslab.swingauto.Upgrade103Test old102/state.clstate
       - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
-      - name: Build standalone #102 paper APK
-        run: gradle --no-daemon assembleDebug
-      - name: Verify package and signature
+      - name: Android lint and assemble #103
+        run: gradle --no-daemon --stacktrace :app:lintDebug :app:assembleDebug
+      - name: Sign with persistent repository keystore
+        shell: bash
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$SIGNING_KEYSTORE_B64" || -z "$SIGNING_KEY_ALIAS" || -z "$SIGNING_STORE_PASSWORD" || -z "$SIGNING_KEY_PASSWORD" ]]; then
+            echo "::error::Persistent signing secrets missing; refusing ephemeral APK"
+            exit 1
+          fi
+          umask 077
+          keystore="$RUNNER_TEMP/crosslab-signing.jks"
+          printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode > "$keystore"
+          export SIGNING_STORE_PASSWORD SIGNING_KEY_PASSWORD
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$keystore" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out "$RUNNER_TEMP/app-signed.apk" app/build/outputs/apk/debug/app-debug.apk
+          mv "$RUNNER_TEMP/app-signed.apk" app/build/outputs/apk/debug/app-debug.apk
+          rm -f "$keystore"
+      - name: Verify persistent signature and separate package
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.crosslab.swingauto.r2test102' versionCode='102'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/signature.txt"
+          grep -qi '2487f30ab1e34da24b877e6c963cc5932eb00592f397011f9853ff59b3d14dfa' "$RUNNER_TEMP/signature.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.crosslab.swingauto.paper' versionCode='103'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | tee "$RUNNER_TEMP/manifest.txt"
+          grep -q 'android:roundIcon' "$RUNNER_TEMP/manifest.txt"
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('app/build/outputs/apk/debug/app-debug.apk') as z:
+            assert z.testzip() is None
+            names=z.namelist()
+            for tone in ['long','short','profit','loss','exit','warning','recovery']: assert 'res/raw/cl_'+tone+'.wav' in names
+            for icon in ['ic_cl','ic_cl_round']: assert 'res/mipmap-anydpi-v26/'+icon+'.xml' in names
+            assert 'res/drawable/ic_cl_fg.xml' in names and 'res/drawable/ic_trade_small.xml' in names
+            dex=b''.join(z.read(n) for n in names if n.endswith('.dex'))
+            ids='crosslab_swing fill_long fill_short exit_profit exit_loss exit_manual exit_other exit_emergency engine_fault hourly_warning engine_recovered network_error network_recovered'.split()
+            assert all(x.encode()+b'\x00' in dex for x in ids)
+            print("PASS CL icon, 7 custom WAVs, 13 independent channel IDs, package and durable signature")
+          PY
           mkdir -p deliver
-          cp "$apk" deliver/CrossLab_Swing_Auto_V1.0_102_Paper.apk
+          cp "$apk" deliver/CrossLab_Swing_Auto_V1.0_103_Purple.apk
       - uses: actions/upload-artifact@v4
+        id: upload
         with:
-          name: CrossLab_102_PAPER_APK
-          path: deliver/CrossLab_Swing_Auto_V1.0_102_Paper.apk
+          name: CrossLab_103_PURPLE_SIGNED_APK
+          path: deliver/CrossLab_Swing_Auto_V1.0_103_Purple.apk
           if-no-files-found: error
+      - name: Verify downloadable artifact
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="$RUNNER_TEMP/crosslab-artifact.zip"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3 --max-time 30 --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --output "$archive" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip"
+          printf '%s  %s\n' "$ARTIFACT_DIGEST" "$archive" | sha256sum --check
+          unzip -p "$archive" CrossLab_Swing_Auto_V1.0_103_Purple.apk > "$RUNNER_TEMP/download.apk"
+          cmp deliver/CrossLab_Swing_Auto_V1.0_103_Purple.apk "$RUNNER_TEMP/download.apk"

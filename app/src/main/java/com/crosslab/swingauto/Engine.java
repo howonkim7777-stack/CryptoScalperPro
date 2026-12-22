@@ -184,6 +184,8 @@ public final class Engine implements Serializable {
   public double pf(){return loss>0?profit/loss:Double.NaN;}
   public double equity(double initial,Map<String,Market> markets){double x=initial(initial)+net;for(Position p:pos.values()){Market m=markets.get(p.symbol);double quote=m!=null&&m.price>0?m.price:p.e;x+=p.pnl(quote);}return x;}
  }
+ // #103 read-only operational telemetry; not serialized or used for trading.
+ public transient int processingAccount=-1;public transient long[] accountBeat;
  public Settings settings=new Settings();public LinkedHashMap<String,Market> markets=new LinkedHashMap<>();public Account[] accounts=new Account[ACC.length];
  public HashMap<String,Integer> chosen=new HashMap<>();public HashMap<String,Long> chosenMonth=new HashMap<>();public HashMap<String,String> selectionReason=new HashMap<>();
  public HashMap<String,Integer> routeChoices=new HashMap<>();
@@ -217,11 +219,14 @@ public final class Engine implements Serializable {
  public void seed(String symbol,int tf,List<Bar> bars){Market m=markets.get(symbol);Frame f=m.f(tf);for(Bar b:bars)if(b.valid())f.close(b);}
  /** Each funding event supplied as rate*mark, aligned to the minute open. */
  public void minute(String symbol,Bar b,double fundPrice,boolean allowNew,String flag){
+  processingAccount=-1;
   Market m=markets.get(symbol);if(!b.valid()||b.t<=m.last)return;
   if(m.last>=0&&b.t!=m.last+MIN)throw new IllegalStateException("누락 1분봉: "+symbol);
 
   boolean l=m.longSig.due==b.t,s=m.shortSig.due==b.t;double la=m.longSig.pending,sa=m.shortSig.pending;
+  if(accountBeat==null)accountBeat=new long[ACC.length];
   for(Account a:accounts){
+   processingAccount=a.id;
    long day=b.t/86400000L; // UTC midnight = 09:00 KST
    if(a.day!=day){a.day=day;a.dayNet=0;}
    if(allowNew&&flag!=null&&flag.startsWith("실시간")&&!a.dailyEquity.containsKey(day)){a.dailyEquity.put(day,a.equity(settings.initial,markets));while(a.dailyEquity.size()>1000)a.dailyEquity.pollFirstEntry();}
@@ -247,7 +252,9 @@ public final class Engine implements Serializable {
    if(!a.block.isEmpty())m.entryStatus.put(a.id,a.block);else if(p!=null)m.entryStatus.put(a.id,"보유/청산 감시");
    if(a.block.isEmpty())a.block=before;
    if(p!=null)exitCheck(a,m,p,b,flag);
+   accountBeat[a.id]=System.currentTimeMillis();
   }
+  processingAccount=-1;
   if(fundPrice!=0)m.appliedFunding.put(b.t,fundPrice);while(!m.appliedFunding.isEmpty()&&m.appliedFunding.firstKey()<b.t-7*86400000L)m.appliedFunding.pollFirstEntry();m.update(b);if(m.quoteTime<=b.t+MIN)setQuote(symbol,b.c,b.t+MIN);
  }
  int profile(Account a,Market m){return a.id==5?(settings.autoOptimize?chosen.getOrDefault(m.symbol,1):1):a.id==4?1:a.id;}

@@ -6,37 +6,39 @@ import java.util.*;
 
 /** One shared data stream for all six virtual accounts. No authenticated/order API. */
 public class PaperService extends Service {
- private volatile boolean stop;private boolean storageHealthy=true;private Thread worker;private Engine e;private Store store;private Handler main;
+ private volatile boolean stop;private boolean storageHealthy=true;private Thread worker;private Engine e;private Store store;private java.util.concurrent.ScheduledExecutorService watchdog;
  public static volatile boolean active=false,scannerBusy=false;
  private final Map<String,Map<Long,MarketClient.Funding>> fundingCache=new HashMap<>();
  private final Map<String,Long> fundingAt=new HashMap<>();
  private Set<String> contracts=Collections.emptySet();private long contractsAt=0;
- private final Runnable check=new Runnable(){public void run(){if(!stop){Alerts.evaluate(PaperService.this);main.postDelayed(this,10000);}}};
- @Override public void onCreate(){super.onCreate();store=Store.get(this);e=Store.model(this);Alerts.channels(this);main=new Handler(Looper.getMainLooper());}
+ private static class EngineStepException extends java.io.IOException{EngineStepException(String m,Throwable e){super(m,e);}}
+ @Override public void onCreate(){super.onCreate();store=Store.get(this);e=Store.model(this);Alerts.channels(this);}
  @Override public int onStartCommand(Intent i,int flags,int id){
   if(i==null&&!e.settings.live){Alerts.expected(this,false);stopSelf();return START_NOT_STICKY;}
   startForeground(Alerts.STATUS_ID,Alerts.status(this,"공개 시세 확인 중"));
   if(worker==null){synchronized(e){if(!e.settings.live){e.settings.live=true;store.save(e);}e.running=true;e.status="연결 중";}
-   Alerts.expected(this,true);Alerts.beat(this,e.lastRx);stop=false;active=true;main.post(check);worker=new Thread(this::loop,"CrossLab-market");worker.start();}
+   Alerts.expected(this,true);Alerts.beat(this,e.lastRx);stop=false;active=true;watchdog=java.util.concurrent.Executors.newSingleThreadScheduledExecutor();watchdog.scheduleWithFixedDelay(()->{try{if(!stop)Alerts.evaluate(this);}catch(Exception ignored){}},0,2,java.util.concurrent.TimeUnit.SECONDS);worker=new Thread(this::loop,"CrossLab-market");worker.start();}
   return START_STICKY;
  }
  @Override public IBinder onBind(Intent i){return null;}
- @Override public void onDestroy(){stop=true;active=false;main.removeCallbacks(check);if(worker!=null)worker.interrupt();
+ @Override public void onDestroy(){stop=true;active=false;if(watchdog!=null)watchdog.shutdownNow();if(worker!=null)worker.interrupt();
   synchronized(e){e.running=false;e.status="엔진 중지";if(!e.settings.live)Alerts.expected(this,false);else Alerts.report(this,false,"백그라운드 서비스 중단",e.lastRx);}
   try{store.save(e);}catch(Exception x){Alerts.report(this,false,"저장 오류",e.lastRx);}stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
  private void pulse(){Alerts.beat(this,e.lastRx);}
  private void fault(String sym,Exception ex){String msg=sym+" · "+(ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage());
   synchronized(e){e.recentError=msg;Engine.Market m=e.markets.get(sym);if(m!=null)m.net=msg;if(e.offlineSince==0){e.offlineSince=System.currentTimeMillis();e.reconnects++;}e.status="통신/처리 복구 중";}
-  Alerts.report(this,false,msg,e.lastRx);
+  if(ex instanceof EngineStepException||sym.equals("DB/알림"))Alerts.report(this,false,msg,e.lastRx);else Alerts.reportNetwork(this,msg,e.lastRx);
  }
  private void flush() {
   storageHealthy=false;
   synchronized(e){
    // Save first, so fill notifications only follow a persisted virtual fill. Stable tags prevent duplicate cards.
    store.save(e);
-   if(Alerts.permitted(this)&&!e.events.isEmpty()){
-    while(!e.events.isEmpty()){Engine.FillEvent ev=e.events.get(0);Alerts.fill(this,ev);e.events.remove(0);}
-    store.save(e);
+   if(!e.events.isEmpty()){boolean changed=false;long now=System.currentTimeMillis();
+    for(Iterator<Engine.FillEvent> it=e.events.iterator();it.hasNext();){Engine.FillEvent ev=it.next();
+     if(!AlertRouting.recent(ev,now)){it.remove();changed=true;}
+     else if(Alerts.permitted(this)){Alerts.fill(this,ev);it.remove();changed=true;}
+    }if(changed)store.save(e);
    }
   }
   storageHealthy=true;
@@ -49,6 +51,7 @@ public class PaperService extends Service {
    fundingCache.put(sym,f);fundingAt.put(sym,end);
   }return fundingCache.get(sym);
  }
+ @android.annotation.SuppressLint("MissingPermission")
  private void loop(){
   long wait=2000,prev=SystemClock.elapsedRealtime();int rounds=0;
   boolean globalReady=false;
@@ -81,7 +84,7 @@ public class PaperService extends Service {
       long actual=server+Math.max(0,SystemClock.elapsedRealtime()-clock),actualEnd=actual/Engine.MIN*Engine.MIN;
       boolean fresh=b.t==actualEnd-Engine.MIN&&actualEnd-from<=2*Engine.MIN;
       synchronized(e){boolean entry=storageHealthy&&fresh&&supported&&quotes.containsKey(sym)&&actual-server<=120000&&(e.settings.bypass||globalReady&&all);
-       e.minute(sym,b,rate,entry,fresh?"실시간 1분 재생":"통신복구 재생");e.markets.get(sym).lastReceive=System.currentTimeMillis();e.lastRx=e.markets.get(sym).lastReceive;}
+       try{e.minute(sym,b,rate,entry,fresh?"실시간 1분 재생":"통신복구 재생");}catch(RuntimeException ex){int ix=e.processingAccount;throw new EngineStepException((ix>=0&&ix<6?Engine.ACC[ix]:"공통 분석")+" 처리 오류",ex);}e.markets.get(sym).lastReceive=System.currentTimeMillis();e.lastRx=e.markets.get(sym).lastReceive;}
       last=b.t;dirty=true;
      }
      if(bars.size()<1000)break;
@@ -95,7 +98,7 @@ public class PaperService extends Service {
     else{e.status="통신 복구 중 · 신선한 봉만 진입";wait=Math.min(120000,Math.max(3000,wait*2));}
    }
    globalReady=all&&server>0;pulse();
-   try{boolean pending;synchronized(e){pending=!e.events.isEmpty();}if(dirty||pending||++rounds%6==0)flush();Alerts.report(this,globalReady,e.recentError,e.lastRx);getSystemService(NotificationManager.class).notify(Alerts.STATUS_ID,Alerts.status(this,e.status));Thread.sleep(wait);}
+   try{boolean pending;synchronized(e){pending=!e.events.isEmpty();}if(dirty||pending||++rounds%6==0)flush();if(globalReady)Alerts.cycleHealthy(this,e.lastRx,e.accountBeat);else Alerts.accountBeats(this,e.accountBeat);if(Alerts.permitted(this))getSystemService(NotificationManager.class).notify(Alerts.STATUS_ID,Alerts.status(this,e.status));Thread.sleep(wait);}
    catch(InterruptedException ex){break;}catch(Exception ex){globalReady=false;fault("DB/알림",ex);try{Thread.sleep(3000);}catch(InterruptedException ignored){break;}}
   }
  }
