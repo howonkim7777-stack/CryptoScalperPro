@@ -12,16 +12,15 @@ import java.util.concurrent.*;
 public class AnalysisService extends Service {
  static final String CHANNEL="v085_blue_engine",PREF="v071";
  static final String[] WATCH={"BTCUSDT","ETHUSDT","XRPUSDT","SOLUSDT","BNBUSDT","DOGEUSDT","ADAUSDT","LINKUSDT","AVAXUSDT","LTCUSDT","TRXUSDT","XLMUSDT"};
+ final ScheduledExecutorService watchdog=Executors.newSingleThreadScheduledExecutor();
  final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
  volatile boolean busy=false;
  long lastScan=0; int rounds124=0; final Map<String,Long> analyzed124=new HashMap<>();
  @Override public void onCreate(){super.onCreate();
- if(Build.VERSION.SDK_INT>=26){NotificationChannel c=new NotificationChannel(CHANNEL,"V0.85 BLUE 모의투자 자동운영",NotificationManager.IMPORTANCE_LOW);((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(c);}
- Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
- b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("SCALPER PRO V0.85 BLUE").setContentText("모의투자 자동 진입·청산 감시 · 실제 주문 없음").setOngoing(true);
- Intent open=new Intent(this,MainActivity.class);PendingIntent tap=PendingIntent.getActivity(this,721,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.setContentIntent(tap);
- startForeground(721,b.build());
- try{Strategy123.migrate(getSharedPreferences(PREF,0));Strategy123.markStartIfOff(getSharedPreferences(PREF,0));}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}
+ startForeground(721,TradeAlerts125.ongoing(this));
+ Watchdog125.started(this);
+  try{Strategy123.migrate(getSharedPreferences(PREF,0));Strategy123.markStartIfOff(getSharedPreferences(PREF,0));}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}
+ watchdog.scheduleWithFixedDelay(()->{Watchdog125.check(this);TradeAlerts125.drain(this);},0,2,TimeUnit.SECONDS);
  timer.scheduleWithFixedDelay(()->{if(!busy){busy=true;try{tick();}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}finally{busy=false;}}},0,15,TimeUnit.SECONDS);
  }
  String get(String url) throws Exception {return BinanceNetwork.get(this,url,"engine");}
@@ -67,6 +66,9 @@ public class AnalysisService extends Service {
  Ema2099.Config cfg=Strategy123.config(s);
  if(!s.optBoolean("running",false)||s.optBoolean("systemStopped",false)){stopSelf();return;}
  long now=System.currentTimeMillis();
+ List<JSONObject> alerts125=new ArrayList<>();
+ boolean riskHealthy125=true;
+ pref.edit().putLong("watchProgress125",now).apply();
  // Maritime satellite antenna heading changes may interrupt connectivity for ~10 minutes.
  // Allow a 15-minute grace period before latching the entry pause.
  // Individual failed market-data requests still cannot produce new entry signals.
@@ -89,7 +91,7 @@ public class AnalysisService extends Service {
  // Live ticker risk checks and provisional 5m MACD on last confirmed 1m close.
  for(int i=0;i<ps.length();i++){
  JSONObject p=ps.getJSONObject(i);String name=p.getString("n");double mark;
- long previousMark=p.optLong("lastMarkTime",p.optLong("entryTime"));try{mark=ticker(name);}catch(Exception e){if(!p.has("outageStart124"))p.put("outageStart124",System.currentTimeMillis());remaining.put(p);continue;}
+ long previousMark=p.optLong("lastMarkTime",p.optLong("entryTime"));try{mark=ticker(name);}catch(Exception e){riskHealthy125=false;if(!p.has("outageStart124"))p.put("outageStart124",System.currentTimeMillis());remaining.put(p);continue;}
  long markTime=System.currentTimeMillis();
  boolean isLong="LONG".equals(p.optString("s"));double dir=isLong?1:-1,entry=p.getDouble("e"),qty=p.getDouble("q"),margin=p.getDouble("m");
  int entryLev=Math.max(1,p.optInt("entryLeverage",lev));
@@ -130,10 +132,10 @@ public class AnalysisService extends Service {
   if(p.has("gapHit124")){
    reason=null;
    Ema2099.Bar freshBar=null;for(Ema2099.Bar b:bars)if(b.end>p.optLong("recovery124")&&markTime-b.end<60000){freshBar=b;}
-   if(freshBar==null){remaining.put(p);continue;}
+   if(freshBar==null){riskHealthy125=false;remaining.put(p);continue;}
    reason=p.optString("gapHit124")+" · 통신복구 청산";target=p.optDouble("gapTarget124",mark);mark=freshBar.c;closeBar=freshBar.end;exactClose=true;
   }else if(p.has("recovery124")){p.remove("outageStart124");p.remove("recovery124");}
- }catch(Exception e){if(p.has("recovery124")||p.has("gapHit124")){remaining.put(p);continue;}}
+ }catch(Exception e){riskHealthy125=false;if(p.has("recovery124")||p.has("gapHit124")){remaining.put(p);continue;}}
  if(reason==null&&trailing&&armed&&roe<=peak-give)reason="수익보호 트레일링";
  if(reason==null&&!legacy&&atrOn&&p.optDouble("stop",0)>0&&(isLong?mark<=p.optDouble("stop"):mark>=p.optDouble("stop")))reason="ATR 손절";
  if(reason==null&&atrOn&&p.optDouble("take",0)>0&&(isLong?mark>=p.optDouble("take"):mark<=p.optDouble("take")))reason="ATR 익절";
@@ -176,7 +178,7 @@ public class AnalysisService extends Service {
  if(reason!=null){
   p.put("pendingExit123",reason).put("pendingTarget123",target);
   if(exactClose&&System.currentTimeMillis()-closeBar>=60000){remaining.put(p);continue;}
-  if(!exactClose&&System.currentTimeMillis()-markTime>10000)try{mark=ticker(name);markTime=System.currentTimeMillis();}catch(Exception e){remaining.put(p);continue;}
+  if(!exactClose&&System.currentTimeMillis()-markTime>10000)try{mark=ticker(name);markTime=System.currentTimeMillis();}catch(Exception e){riskHealthy125=false;remaining.put(p);continue;}
   p.put("lastMarkTime",markTime).put("lastMark123",mark);
   if(name.equals(pref.getString("v122_close","")))pref.edit().remove("v122_close").apply();
  }
@@ -187,9 +189,12 @@ public class AnalysisService extends Service {
  cash+=net;closed++;if(net>0){wins++;grossWins+=net;}else grossLosses+=-net;
  if(reason.contains("손절")){int count=pref.getInt("loss_"+name+"_"+p.optString("s"),0)+1;long delay=Math.max(3600000L,count==1?300000L:count==2?900000L:1800000L);pref.edit().putInt("loss_"+name+"_"+p.optString("s"),count).putLong("ban_"+name+"_"+p.optString("s"),now+delay).commit();lossStreak++;if(lossStreak>=4){cooldown=now+900000;lossStreak=0;}}else{lossStreak=0;pref.edit().putInt("loss_"+name+"_"+p.optString("s"),0).commit();}
  JSONObject t=new JSONObject();t.put("n",name);t.put("s",p.optString("s"));t.put("r",reason);t.put("p",net);t.put("roe",net/margin);t.put("e",entry);t.put("x",exit);t.put("time",markTime);t.put("entryTime",p.optLong("entryTime"));t.put("origin",p.optString("origin","AUTO"));t.put("target",target);t.put("strategy123",p.optString("strategy123","LEGACY"));t.put("entryDelay123",p.optLong("entryDelay123",-1));t.put("grossRoe123",Ema2099.roe(isLong?1:-1,entry,exit,entryLev));t.put("fee123",fee);t.put("funding123",funding);t.put("fundingComplete123",p.optBoolean("fundingComplete123",false));t.put("exit123",ex);t.put("slippage",exactClose?0:.02);t.put("exitSignalBar124",closeBar).put("outageStart124",p.optLong("outageStart124")).put("recovery124",p.optLong("recovery124")).put("gapHitBar124",p.optLong("gapHitBar124")).put("exitDelay124",closeBar>0?Math.max(0,markTime-closeBar):0).put("exitPriceDiff124",target>0?exit-target:0);t.put("entryIndicators",p.optJSONObject("entryIndicators"));t.put("exitMarkTime",p.optLong("lastMarkTime",0));t.put("entrySignal124",p.optLong("entrySignal124")).put("entryReceive124",p.optLong("entryReceive124")).put("entryDecision124",p.optLong("entryDecision124")).put("riskMode124",p.optString("riskMode124"));
+ try{alerts125.add(TradeAlerts125.event(t,false,generation));}catch(Exception ignored){}
  JSONArray next=new JSONArray();next.put(t);for(int j=0;j<trades.length();j++)next.put(trades.get(j));trades=next;
  }
  ps=remaining;
+ if(riskHealthy125)pref.edit().putLong("watchRisk125",System.currentTimeMillis()).apply();
+ pref.edit().putLong("watchProgress125",System.currentTimeMillis()).apply();
  s.put("cash",cash);s.put("closed",closed);s.put("wins",wins);s.put("grossWins",grossWins);s.put("grossLosses",grossLosses);s.put("lossStreak",lossStreak);s.put("cooldownUntil",cooldown);
  long day=kstDay(now);if(s.optLong("dayStart",0)!=day&&Upgrade122.marksFresh(ps,System.currentTimeMillis())){s.put("dayStart",day);s.put("dayStartEquity",equity(s,ps));if(now>=s.optLong("blockedUntil"))s.put("blockedUntil",0);}
  if(Upgrade122.marksFresh(ps,System.currentTimeMillis())&&s.optDouble("dayStartEquity",100)>0&&equity(s,ps)<=s.optDouble("dayStartEquity")*.9)s.put("blockedUntil",day+86400000L);
@@ -208,7 +213,7 @@ public class AnalysisService extends Service {
    JSONObject c=find(s.optJSONArray("marketSnapshot"),name);if(c==null)c=new JSONObject().put("name",name);
    if(s.optBoolean("atrEnabled")||s.optBoolean("atrTrailExit")){try{List<Ema2099.Bar> b=Strategy123.bars(candles(name,"15m",300),System.currentTimeMillis());double[] av=Ema2099.indicators(b)[0];if(av.length>0&&Double.isFinite(av[av.length-1]))c.put("atr15",av[av.length-1]);}catch(Exception e){if(c.optDouble("atr15",0)<=0)throw new IOException("ATR 청산 계산용 시세 대기");}}
    double mark=ticker(name);if(!entryCurrent(pref,revision,generation,true)||pref.getBoolean("lock_"+name,false))throw new IOException("설정 변경 또는 진입 중지");
-   JSONObject pos=newPosition(s,cfg,c,name,side,mark,margin,"MANUAL");ps.put(pos);
+   JSONObject pos=newPosition(s,cfg,c,name,side,mark,margin,"MANUAL");ps.put(pos);try{alerts125.add(TradeAlerts125.event(pos,true,generation));}catch(Exception ignored){}
    pref.edit().putString("manualResult","MANUAL "+side+" "+name+" 진입 완료").putLong("manualResultTime",System.currentTimeMillis()).commit();
   }catch(Exception e){pref.edit().putString("manualResult","수동진입 거부: "+e.getMessage()).putLong("manualResultTime",System.currentTimeMillis()).commit();}
  }
@@ -222,6 +227,8 @@ public class AnalysisService extends Service {
  String side=c.optString("signal");long bar=c.optLong("bar5"),cross=c.optLong("cross123");
  if(c.optBoolean("active123")&&c.optLong("cross123")>s.optLong("consumed123_"+name,-1))trends++;
  if(c.optLong("signal123")>0)signals++;
+ if(c.optBoolean("valid123"))pref.edit().putLong("watchScan125",checked).apply();
+ pref.edit().putLong("watchProgress125",checked).apply();
  boolean marketOk=Strategy123.ready(c,checked);snapshot.put(c);analyzed++;analyzed124.put(name,checked);recordCross(s,c,checked,pref);
  if(!marketOk){blockCross(s,c,c.optString("why"));continue;}if(Strategy123.manual(s))continue;
  if(Upgrade122.marksFresh(ps,System.currentTimeMillis())&&equity(s,ps)<=s.optDouble("dayStartEquity",100)*.9)s.put("blockedUntil",day+86400000L);
@@ -237,7 +244,7 @@ public class AnalysisService extends Service {
  if(!Strategy123.ready(c,System.currentTimeMillis())||!entryCurrent(pref,revision,generation,false)||pref.getBoolean("lock_"+name,false))continue;
  JSONObject pos=newPosition(s,cfg,c,name,side,mark,margin,"AUTO");
  // Commit the fill and its cross identity together in the final single-writer state.
- ps.put(pos);entered++;s.put("consumed123_"+name,cross);JSONObject log=crossLog(s,c);if(log!=null)log.put("entered",System.currentTimeMillis()).put("fillPrice",pos.optDouble("e"));
+ ps.put(pos);try{alerts125.add(TradeAlerts125.event(pos,true,generation));}catch(Exception ignored){}entered++;s.put("consumed123_"+name,cross);JSONObject log=crossLog(s,c);if(log!=null)log.put("entered",System.currentTimeMillis()).put("fillPrice",pos.optDouble("e"));
  }catch(Exception e){pref.edit().putString("serviceError",name+": "+e.toString()).apply();if(!pref.getString("engineNetError","").isEmpty())break;}
  }
  if(analyzed>0&&pref.getString("engineNetError","").isEmpty())pref.edit().putBoolean("networkSafetyPause",false).apply();
@@ -255,7 +262,9 @@ public class AnalysisService extends Service {
  if(latest.optLong("sessionGeneration123")!=generation)return;
  for(String key:new String[]{"running","autoOperate","systemStopped","allowEntries","leverage","maxPositions","perMargin","totalMargin","stopRoe","trailingEnabled","trailingActivation","trailingRoe","atrEnabled","atrMult","fixedTpEnabled","fixedSlEnabled","fixedTpRoe","fixedSlRoe","emaExitEnabled"})if(latest.has(key))s.put(key,latest.get(key));
  for(String key:Strategy123.CONFIG_KEYS)if(latest.has(key))s.put(key,latest.get(key));for(String key:Strategy123.EXIT_KEYS)if(latest.has(key))s.put(key,latest.get(key));
- pref.edit().putString("state",s.toString()).putLong("serviceHeartbeat",System.currentTimeMillis()).commit();}
+ SharedPreferences.Editor committed=pref.edit().putString("state",s.toString()).putLong("serviceHeartbeat",System.currentTimeMillis()).putLong("watchCompleted125",System.currentTimeMillis()).putLong("watchProgress125",System.currentTimeMillis());
+ try{TradeAlerts125.append(pref,committed,alerts125);}catch(Exception e){TradeAlerts125.prefs(this).edit().putString("last_error",e.toString()).apply();}
+ if(!committed.commit())throw new IOException("계좌 저장 실패");}
 
  }
  boolean entryCurrent(SharedPreferences p,long rev,long gen,boolean manual){JSONObject s=Upgrade122.state(p);return Upgrade122.entryAllowed(p)&&Strategy123.manual(s)==manual&&s.optLong("strategyRevision123")==rev&&s.optLong("sessionGeneration123")==gen&&System.currentTimeMillis()>=s.optLong("blockedUntil",0);}
@@ -331,6 +340,7 @@ public class AnalysisService extends Service {
  }
  @Override public int onStartCommand(Intent intent,int flags,int startId){return START_STICKY;}
  @Override public void onTimeout(int startId,int fgsType){getSharedPreferences(PREF,0).edit().putString("serviceError","Android dataSync foreground service time limit reached").apply();stopSelf();}
- @Override public void onDestroy(){timer.shutdownNow();getSharedPreferences(PREF,0).edit().remove("v122_lastTick").apply();super.onDestroy();}
+ @Override public void onDestroy(){timer.shutdownNow();watchdog.shutdownNow();Watchdog125.stopped(this);getSharedPreferences(PREF,0).edit().remove("v122_lastTick").apply();super.onDestroy();}
  @Override public IBinder onBind(Intent i){return null;}
 }
+
