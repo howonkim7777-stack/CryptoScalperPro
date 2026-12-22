@@ -38,6 +38,7 @@ final class L2Market {
    long label=(minuteClose/(5*M))*5*M-15*M;double r=oiAt(oi,label),o=oiAt(oi,label-60*M);if(Double.isFinite(r)&&Double.isFinite(o)&&o>0){c.put("oiPct",100*(r/o-1));c.put("oiTime",label);}
    JSONArray history=new JSONArray();for(int i=Math.max(0,f.adx.length-24);i<f.adx.length;i++)history.put(f.adx[i]);c.put("adxSeries",history);
    JSONArray oh=new JSONArray();if(oi!=null)for(int i=0;i<oi.length();i++){JSONObject x=oi.optJSONObject(i);if(x!=null&&x.optLong("timestamp")<=label){double v=x.optDouble("sumOpenInterest");if(Double.isFinite(v)&&v>0){JSONObject z=new JSONObject();z.put("t",x.optLong("timestamp"));z.put("v",v);oh.put(z);}}}c.put("oiSeries",oh);
+   c.put("oiDecisionOk",oiOK);if(Double.isFinite(recent)&&Double.isFinite(old)&&old>0)c.put("oiDecisionPct",100*(recent/old-1));
    L2Diagnostics.annotate(c,f,h,q,d,(minuteClose/Q)*Q);
    return c;
   }
@@ -51,3 +52,4 @@ final class L2Market {
   Data d=new Data(frame(r4,F,now),frame(r1,H,now),frame(r15,Q,now),one,o,now);d.analysisMs=now-began;return d;
  }
 }
+

@@ -4,7 +4,7 @@ name: Build Swing Blue V0.9 APK
 on:
   workflow_dispatch:
   push:
-    branches: [swing-blue-v09, swing-blue-v09-131]
+    branches: [swing-blue-v09-132-ui-alerts]
     paths:
       - 'app/**'
       - 'build.gradle'
@@ -87,7 +87,18 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/package.txt"
           head -1 "$RUNNER_TEMP/package.txt"
-          grep -q "name='com.swingblue.paper' versionCode='13' versionName='0.9'" "$RUNNER_TEMP/package.txt"
+          grep -q "name='com.swingblue.paper' versionCode='14' versionName='0.9'" "$RUNNER_TEMP/package.txt"
+
+      - name: Verify SB launcher and sound payload
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          unzip -t "$apk" >/dev/null
+          for name in long short profit loss exit warning recovery; do
+            unzip -l "$apk" | grep -q "res/raw/sb_${name}.wav"
+          done
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | tee "$RUNNER_TEMP/manifest.txt"
+          grep -q 'android:roundIcon' "$RUNNER_TEMP/manifest.txt"
+          grep -q 'SwingWatchdog' "$RUNNER_TEMP/manifest.txt"
 
       - name: Upload APK
         id: upload-apk
@@ -122,5 +133,6 @@ jobs:
 
       - name: Check downloaded APK
         run: cmp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk-artifact/app-debug.apk"
+
 
 
