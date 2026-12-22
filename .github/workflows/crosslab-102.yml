@@ -48,7 +48,8 @@ jobs:
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
       - name: Android lint and assemble #103
-        run: gradle --no-daemon --stacktrace :app:lintDebug :app:assembleDebug
+        run: |
+          gradle --no-daemon --stacktrace :app:lintDebug :app:assembleDebug || { cat app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt || true; exit 1; }
       - name: Sign with persistent repository keystore
         shell: bash
         env:
