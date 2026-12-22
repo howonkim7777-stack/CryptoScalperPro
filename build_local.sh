@@ -17,6 +17,6 @@ if [ ! -f crosslab-signing.p12 ]; then
   exit 1
 fi
 export CROSSLAB_KEYPASS="${CROSSLAB_KEYPASS:-$(cat signing_password.txt)}"
-"$BT/apksigner" sign --ks crosslab-signing.p12 --ks-key-alias crosslab --ks-pass env:CROSSLAB_KEYPASS --key-pass env:CROSSLAB_KEYPASS --out build/CrossLab_Swing_Auto_V1.0_101.apk build/aligned.apk
-"$BT/apksigner" verify --verbose --print-certs build/CrossLab_Swing_Auto_V1.0_101.apk
-"$BT/aapt" dump badging build/CrossLab_Swing_Auto_V1.0_101.apk | head -12
+"$BT/apksigner" sign --ks crosslab-signing.p12 --ks-key-alias crosslab --ks-pass env:CROSSLAB_KEYPASS --key-pass env:CROSSLAB_KEYPASS --out build/CrossLab_Swing_Auto_V1.0_102.apk build/aligned.apk
+"$BT/apksigner" verify --verbose --print-certs build/CrossLab_Swing_Auto_V1.0_102.apk
+"$BT/aapt" dump badging build/CrossLab_Swing_Auto_V1.0_102.apk | head -12

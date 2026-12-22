@@ -9,6 +9,7 @@ final class Store extends SQLiteOpenHelper {
  private static Store self;private static Engine model;
  static synchronized Store get(Context c){if(self==null)self=new Store(c.getApplicationContext());return self;}
  static synchronized Engine model(Context c){if(model==null)model=get(c).load();return model;}
+ static synchronized void replace(Context c,Engine next){get(c).save(next);model=next;}
  private Store(Context c){super(c,"crosslab_swing_v1.db",null,2);}
  public void onCreate(SQLiteDatabase db){db.execSQL("CREATE TABLE state(id INTEGER PRIMARY KEY, version INTEGER NOT NULL, payload BLOB NOT NULL, updated INTEGER NOT NULL)");db.execSQL("CREATE TABLE state_chunk(seq INTEGER PRIMARY KEY,payload BLOB NOT NULL)");}
  public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion){if(oldVersion<2)db.execSQL("CREATE TABLE IF NOT EXISTS state_chunk(seq INTEGER PRIMARY KEY,payload BLOB NOT NULL)");}

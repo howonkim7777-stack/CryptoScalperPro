@@ -1,0 +1,60 @@
+PASS same-minute SL before TP
+PASS short stop price
+PASS trail arms without retroactive same-bar stop
+PASS short trail stop
+PASS short trail tightens
+PASS gap-through stop uses worse open
+PASS funding correction idempotent
+PASS late funding correction after closing
+PASS persistent state round trip
+PASS duplicate minute ignored
+PASS missing minute blocked
+PASS automatic selection fallback without sample
+PASS closest configured loss threshold wins
+ALL TESTS PASSED
+PASS same-time confirmation prohibited
+PASS long confirm after setup
+PASS one signal per setup
+PASS short at 15-minute deadline inclusive
+PASS ADX cap
+PASS expired setup rejected
+PASS A control and B R2 route
+PASS R2 bypasses EMA trend gate but D remains SOL only
+PASS R2 default C0 exit
+PASS exit not altered by settings
+PASS same direction EMA preference
+PASS no historical or stale entry
+PASS per-engine R2 OFF
+PASS opposite signal conflict rejected
+PASS fixed R2 stop before target, tagged trade
+ALL R2 TESTS PASSED
+PASS 10 shared markets, 6 independent accounts, old holding limit
+PASS R2 OR new asset; A control, D SOL only, T waits, E fallback
+PASS same-minute entry and exit notifications independently queued
+PASS duplicate candle creates no duplicate alert
+PASS global OFF no entry
+PASS symbol OFF no entry
+PASS T selects qualified prior matching context
+PASS T excludes future trades
+PASS T excludes other direction
+PASS E low sample fallback B
+PASS E selects qualified nonrecursive source
+PASS E monthly profile frozen
+PASS consecutive loss guard
+PASS portfolio margin cap
+PASS optional peak protection ratchets
+PASS position exit immutable
+PASS full backup restore positions, trades, ten markets, stopped
+PASS corrupt backup refused
+PASS legacy CSV import
+PASS CSV deduplicated
+PASS import realized statistics rebuilt
+PASS fault immediate
+PASS no duplicate same hour
+PASS hourly boundary repeat
+PASS one recovery event
+PASS recovery repeat stops
+PASS intentional stop silent
+PASS actual #101 serialization migration
+PASS old settings migration defaults
+ALL UPGRADE 102 TESTS PASSED

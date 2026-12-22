@@ -6,14 +6,14 @@ android {
         applicationId 'com.crosslab.swingauto'
         minSdk 26
         targetSdk 34
-        versionCode 101
+        versionCode 102
         versionName '1.0'
     }
     buildTypes {
         debug {
             // Separate install for safe parallel comparison with #100.
-            applicationIdSuffix '.r2test'
-            versionNameSuffix '-R2-test'
+            applicationIdSuffix '.r2test102'
+            versionNameSuffix '-102-paper'
         }
     }
     compileOptions {

@@ -1,0 +1,47 @@
+name: "CrossLab #102 Paper Research"
+on:
+  push:
+    branches: [crosslab-swing-v10-102]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paper-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Engine and migration tests
+        run: |
+          mkdir -p replay_classes prior_classes prior
+          git fetch --depth=1 origin 3ae7ec8b034544beb81bd5574c3cc944d1445032
+          git show FETCH_HEAD:app/src/main/java/com/crosslab/swingauto/Engine.java > prior/Engine.java
+          javac -d prior_classes prior/Engine.java tests/LegacyFixture.java
+          java -cp prior_classes com.crosslab.swingauto.LegacyFixture prior/state.ser
+          javac -d replay_classes app/src/main/java/com/crosslab/swingauto/{Engine,AlertPolicy,StateTransfer,ResearchStats}.java tests/{EngineTest,R2Test,Upgrade102Test}.java
+          java -cp replay_classes com.crosslab.swingauto.EngineTest
+          java -cp replay_classes com.crosslab.swingauto.R2Test
+          java -cp replay_classes com.crosslab.swingauto.Upgrade102Test prior/state.ser
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - name: Build standalone #102 paper APK
+        run: gradle --no-daemon assembleDebug
+      - name: Verify package and signature
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.crosslab.swingauto.r2test102' versionCode='102'"
+          mkdir -p deliver
+          cp "$apk" deliver/CrossLab_Swing_Auto_V1.0_102_Paper.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CrossLab_102_PAPER_APK
+          path: deliver/CrossLab_Swing_Auto_V1.0_102_Paper.apk
+          if-no-files-found: error
