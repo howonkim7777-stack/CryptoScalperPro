@@ -19,7 +19,7 @@ public class MainActivity extends Activity {
  String money(double x){return String.format(Locale.US,"%+,.2f",x);}
  String num(double x){if(!Double.isFinite(x))return "-";return String.format(Locale.US,Math.abs(x)<10?"%.5f":"%,.2f",x);}
  String pct(double x){return Double.isFinite(x)?String.format(Locale.US,"%.2f%%",x):"-";}
- String date(long t){if(t<0)return "-";SimpleDateFormat f=new SimpleDateFormat("MM-dd HH:mm",Locale.KOREA);f.setTimeZone(TimeZone.getTimeZone("Asia/Seoul"));return f.format(new Date(t));}
+ String date(long t){if(t<=0)return "-";SimpleDateFormat f=new SimpleDateFormat("MM-dd HH:mm",Locale.KOREA);f.setTimeZone(TimeZone.getTimeZone("Asia/Seoul"));return f.format(new Date(t));}
  String fullDate(long t){if(t<0)return "";SimpleDateFormat f=new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.KOREA);f.setTimeZone(TimeZone.getTimeZone("Asia/Seoul"));return f.format(new Date(t));}
  int tint(double x){return x>=0?GREEN:RED;}
  @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);try{store=Store.get(this);e=Store.model(this);}catch(Exception ex){TextView t=new TextView(this);t.setText("기록 복구 오류: "+ex.getMessage());setContentView(t);return;}
@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
   action(c,"이 종목 차트",()->{idx=Arrays.asList(Engine.SYMBOLS).indexOf(m.symbol);page=1;show();});
   line(c,"EMA 신호 시각 L/S",date(m.longSig.due)+" / "+date(m.shortSig.due),MUTED);
   line(c,"R2 유효 종료",m.r2.direction==0?"대기":date(m.r2.setup+15*Engine.MIN),MUTED);
-  line(c,"계좌 진입 상태",v.accounts[acc].block.isEmpty()?"공통 조건 확인":v.accounts[acc].block,MUTED);line(c,"LONG 준비",m.longSig.why,GREEN);line(c,"SHORT 준비",m.shortSig.why,RED);line(c,"R2 진입",v.settings.r2Enabled[acc]?m.r2.why:"비활성",v.settings.r2Enabled[acc]?GREEN:RED);Engine.Point r=m.f(15).p(0);if(r!=null)line(c,"15m RSI / 밴드 위치",num(r.rsi)+" / "+pct(r.bandPos*100),TXT);Engine.Point p=m.f(240).p(0),q=m.f(60).p(0);if(p!=null){line(c,"4h EMA 이격",num(p.gap()/p.atr)+" ATR",TXT);line(c,"4h DI 방향",p.di>0?"+DI 우세":"-DI 우세",p.di>0?GREEN:RED);}if(q!=null){line(c,"1h ADX / DI 차",num(q.adx)+" / "+num(q.di),TXT);line(c,"1h MACD 히스토그램",num(q.hist),TXT);}
+  line(c,"계좌 진입 상태",m.entryStatus.getOrDefault(acc,"지표 준비"),MUTED);line(c,"LONG 준비",m.longSig.why,GREEN);line(c,"SHORT 준비",m.shortSig.why,RED);line(c,"R2 진입",v.settings.r2Enabled[acc]?m.r2.why:"비활성",v.settings.r2Enabled[acc]?GREEN:RED);Engine.Point r=m.f(15).p(0);if(r!=null)line(c,"15m RSI / 밴드 위치",num(r.rsi)+" / "+pct(r.bandPos*100),TXT);Engine.Point p=m.f(240).p(0),q=m.f(60).p(0);if(p!=null){line(c,"4h EMA 이격",num(p.gap()/p.atr)+" ATR",TXT);line(c,"4h DI 방향",p.di>0?"+DI 우세":"-DI 우세",p.di>0?GREEN:RED);}if(q!=null){line(c,"1h ADX / DI 차",num(q.adx)+" / "+num(q.di),TXT);line(c,"1h MACD 히스토그램",num(q.hist),TXT);}
   Engine.Position po=v.accounts[acc].pos.get(m.symbol);line(c,"선택 청산",po==null?"미진입":po.style,ACCENT);if(acc==4||acc==5){add(c,v.selectionReason.getOrDefault(acc+":"+m.symbol,"선정 표본 수집 중"),12,MUTED,false);}for(int dir:new int[]{1,-1}){Engine.Frame f=m.f(dir>0?60:15);Engine.Point p0=f.p(0),p3=f.p(3);if(p0!=null&&p3!=null&&p0.atr>0){String label=dir>0?"L 1h":"S 15m";line(c,label+" 이격 / 수렴",num(p0.gap()/p0.atr)+" / "+num(dir*(p0.gap()-p3.gap())/(3*p0.atr)),TXT);line(c,label+" 가격-EMA20/99",num((p0.b.c-p0.e20)/p0.atr)+" / "+num((p0.b.c-p0.e99)/p0.atr),TXT);}}
   if(!historyMode){Switch s=new Switch(this);s.setText("신규 진입 허용");s.setTextColor(TXT);switchColors(s);s.setChecked(m.allow);s.setOnCheckedChangeListener((b,x)->{synchronized(e){m.allow=x;save();}});c.addView(s);}}
  }
@@ -99,7 +99,7 @@ public class MainActivity extends Activity {
   long now=System.currentTimeMillis(),daysAgo=group==0?1:group==1?7:30;long startTime=now-daysAgo*86400000L;
   buttons(rc,new String[]{"1일","7일","30일","누적"},statsPeriod,i->{statsPeriod=i;show();});long from=statsPeriod==3?Long.MIN_VALUE:now-(statsPeriod==0?1:statsPeriod==1?7:30)*86400000L;
   for(String sy:Engine.SYMBOLS){add(rc,sy,14,ACCENT,true);for(String route:new String[]{"EMA","R2"})for(int d:new int[]{1,-1})statsLine(rc,route+" "+(d==1?"LONG":"SHORT"),ResearchStats.of(a.trades,sy,route,d,from,Long.MAX_VALUE),a.initial(v.settings.initial));}
-  title("T/E 선정 이력");LinearLayout sc=card(content);for(int k=v.selectionHistory.size()-1;k>=Math.max(0,v.selectionHistory.size()-15);k--)add(sc,v.selectionHistory.get(k),11,MUTED,false);
+  title("T/E 선정 이력");LinearLayout sc=card(content);for(int k=v.selectionHistory.size()-1;k>=Math.max(0,v.selectionHistory.size()-15);k--){String item=v.selectionHistory.get(k);int split=item.indexOf(" | ");if(split>0)try{item=fullDate(Long.parseLong(item.substring(0,split)))+item.substring(split);}catch(Exception ignored){}add(sc,item,11,MUTED,false);}
 
  }
  int statsPeriod=3;
@@ -137,7 +137,7 @@ public class MainActivity extends Activity {
  }
  void confirm(String t,Runnable r){new AlertDialog.Builder(this).setMessage(t).setNegativeButton("취소",null).setPositiveButton("확인",(a,b)->r.run()).show();}
  void save(){try{store.save(e);}catch(Exception x){Toast.makeText(this,"저장 실패: "+x.getMessage(),Toast.LENGTH_LONG).show();}}
- void startEngine(boolean notify){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED&&notify)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},99);synchronized(e){e.settings.live=true;save();}try{startForegroundService(new Intent(this,PaperService.class));}catch(Exception x){Toast.makeText(this,"서비스 시작 실패: "+x.getMessage(),Toast.LENGTH_LONG).show();}show();}
+ void startEngine(boolean notify){Alerts.expected(this,true);if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED&&notify)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},99);synchronized(e){e.settings.live=true;save();}try{startForegroundService(new Intent(this,PaperService.class));}catch(Exception x){Alerts.report(this,false,"서비스 시작 실패: "+x.getMessage(),e.lastRx);Toast.makeText(this,"서비스 시작 실패: "+x.getMessage(),Toast.LENGTH_LONG).show();}show();}
  void stopEngine(){Alerts.expected(this,false);synchronized(e){e.settings.live=false;save();}stopService(new Intent(this,PaperService.class));show();}
  void fileIntent(int req,boolean create,String title,String mime){Intent i=new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);i.setType(mime);i.addCategory(Intent.CATEGORY_OPENABLE);if(create)i.putExtra(Intent.EXTRA_TITLE,title);startActivityForResult(i,req);}
  static String csv(String s){if(s==null)s="";return "\""+s.replace("\"","\"\"")+"\"";}

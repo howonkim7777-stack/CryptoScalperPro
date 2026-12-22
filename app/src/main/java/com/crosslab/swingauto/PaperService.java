@@ -14,6 +14,7 @@ public class PaperService extends Service {
  private final Runnable check=new Runnable(){public void run(){if(!stop){Alerts.evaluate(PaperService.this);main.postDelayed(this,10000);}}};
  @Override public void onCreate(){super.onCreate();store=Store.get(this);e=Store.model(this);Alerts.channels(this);main=new Handler(Looper.getMainLooper());}
  @Override public int onStartCommand(Intent i,int flags,int id){
+  if(i==null&&!e.settings.live){Alerts.expected(this,false);stopSelf();return START_NOT_STICKY;}
   startForeground(Alerts.STATUS_ID,Alerts.status(this,"공개 시세 확인 중"));
   if(worker==null){synchronized(e){if(!e.settings.live){e.settings.live=true;store.save(e);}e.running=true;e.status="연결 중";}
    Alerts.expected(this,true);Alerts.beat(this,e.lastRx);stop=false;active=true;main.post(check);worker=new Thread(this::loop,"CrossLab-market");worker.start();}

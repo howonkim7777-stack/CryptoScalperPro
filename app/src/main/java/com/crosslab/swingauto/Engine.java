@@ -15,7 +15,7 @@ public final class Engine implements Serializable {
   public Bar(long t,double o,double h,double l,double c,double v){this.t=t;this.o=o;this.h=h;this.l=l;this.c=c;this.v=v;}
   Bar copy(){return new Bar(t,o,h,l,c,v);}
   void merge(Bar b){h=Math.max(h,b.h);l=Math.min(l,b.l);c=b.c;v+=b.v;}
-  public boolean valid(){return t%MIN==0&&Double.isFinite(o)&&Double.isFinite(h)&&Double.isFinite(l)&&Double.isFinite(c)&&o>0&&l>0&&l<=Math.min(o,c)&&h>=Math.max(o,c);}
+  public boolean valid(){return t%MIN==0&&Double.isFinite(o)&&Double.isFinite(h)&&Double.isFinite(l)&&Double.isFinite(c)&&o>0&&l>0&&l<=Math.min(o,c)&&h>=Math.max(o,c)&&Double.isFinite(v)&&v>=0;}
  }
  public static class Point implements Serializable {
   public static final long serialVersionUID=1L;
@@ -129,9 +129,9 @@ public final class Engine implements Serializable {
  }
  public static class Market implements Serializable {
   public static final long serialVersionUID=1L;
-  public String symbol;public long last=-1,quoteTime;public double price;public Frame[] frames=new Frame[TF.length];public Signal longSig=new Signal(),shortSig=new Signal();public RangeSignal r2=new RangeSignal();public boolean allow=true;public String net="대기",contract="거래소 확인 대기";public long lastReceive; public TreeMap<Long,Double> appliedFunding=new TreeMap<>();
+  public String symbol;public long last=-1,quoteTime;public double price;public Frame[] frames=new Frame[TF.length];public Signal longSig=new Signal(),shortSig=new Signal();public RangeSignal r2=new RangeSignal();public boolean allow=true;public String net="대기",contract="거래소 확인 대기";public long lastReceive;public HashMap<Integer,String> entryStatus=new HashMap<>(); public TreeMap<Long,Double> appliedFunding=new TreeMap<>();
   Market(String s){symbol=s;for(int i=0;i<TF.length;i++)frames[i]=new Frame(TF[i]);}
-  private void readObject(java.io.ObjectInputStream in)throws java.io.IOException,ClassNotFoundException{in.defaultReadObject();if(r2==null)r2=new RangeSignal();if(contract==null)contract="거래소 확인 대기";}
+  private void readObject(java.io.ObjectInputStream in)throws java.io.IOException,ClassNotFoundException{in.defaultReadObject();if(r2==null)r2=new RangeSignal();if(contract==null)contract="거래소 확인 대기";if(entryStatus==null)entryStatus=new HashMap<>();}
   public Frame f(int tf){for(Frame x:frames)if(x.tf==tf)return x;throw new IllegalArgumentException();}
   public int slow(int tf){Frame x=f(tf);Point p=x.p(0);if(!x.ready())return 0;double g=p.gap()/p.atr;return g>.1?1:g<-.1?-1:0;}
   public int strict(int tf){Frame x=f(tf);Point p=x.p(0),p2=x.p(2);if(!x.ready()||p2==null)return 0;double g=p.gap()/p.atr,s=(p.e20-p2.e20)/p.atr;return g>.1&&s>.02&&p.di>0?1:g<-.1&&s<-.02&&p.di<0?-1:0;}
@@ -224,8 +224,9 @@ public final class Engine implements Serializable {
   for(Account a:accounts){
    long day=b.t/86400000L; // UTC midnight = 09:00 KST
    if(a.day!=day){a.day=day;a.dayNet=0;}
-   if(!a.dailyEquity.containsKey(day)){a.dailyEquity.put(day,a.equity(settings.initial,markets));while(a.dailyEquity.size()>1000)a.dailyEquity.pollFirstEntry();}
-   Position p=a.pos.get(symbol);
+   if(allowNew&&flag!=null&&flag.startsWith("실시간")&&!a.dailyEquity.containsKey(day)){a.dailyEquity.put(day,a.equity(settings.initial,markets));while(a.dailyEquity.size()>1000)a.dailyEquity.pollFirstEntry();}
+   Position p=a.pos.get(symbol);String before=a.block;a.block="";
+   m.entryStatus.put(a.id,p!=null?"보유 중":!allowNew?"신선한 봉/통신 확인":!settings.entry?"자동매매 신규 진입 OFF":!m.allow?"종목 진입 OFF":!settings.enabled[a.id]?"계좌 진입 OFF":a.id==3&&!symbol.equals("SOLUSDT")?"SOL 전용":!l&&!s&&m.r2.due!=b.t?"진입 신호 대기":"진입 조건 확인");
    if(p!=null&&p.t<b.t&&fundPrice!=0)p.funding-=p.d*p.qty*fundPrice;
    if(p==null&&allowNew&&settings.entry&&m.allow&&settings.enabled[a.id]&&(a.id!=3||symbol.equals("SOLUSDT"))){
     int ema=l&&settings.allowLong?1:s&&settings.allowShort?-1:0;
@@ -243,6 +244,8 @@ public final class Engine implements Serializable {
      }else a.blocked++;
     }
    }
+   if(!a.block.isEmpty())m.entryStatus.put(a.id,a.block);else if(p!=null)m.entryStatus.put(a.id,"보유/청산 감시");
+   if(a.block.isEmpty())a.block=before;
    if(p!=null)exitCheck(a,m,p,b,flag);
   }
   if(fundPrice!=0)m.appliedFunding.put(b.t,fundPrice);while(!m.appliedFunding.isEmpty()&&m.appliedFunding.firstKey()<b.t-7*86400000L)m.appliedFunding.pollFirstEntry();m.update(b);if(m.quoteTime<=b.t+MIN)setQuote(symbol,b.c,b.t+MIN);
@@ -257,7 +260,8 @@ public final class Engine implements Serializable {
   boolean qualifies(int min,int half,double cap){return n>=min&&n1>=half&&n2>=half&&h1>0&&h2>0&&stress>0&&profit>loss*1.1&&dd<=cap;}
   double rank(){return stress/(1+dd)+Math.log1p(n)*.01;}
  }
- int candidate(Market m,int dir,boolean range,long t,boolean recent){
+ int candidate(Market m,int dir,boolean range,long t,boolean recent){return candidate(m,dir,range,t,recent,recent);}
+ int candidate(Market m,int dir,boolean range,long t,boolean recent,boolean context){
   long days=recent?90:365,start=t-days*86400000L,mid=t-(days/2)*86400000L;
   int best=-1;double high=-Double.MAX_VALUE;String route=range?"R2":"EMA";String regime=m.regime();
   Point q=m.f(15).p(0);double vol=q==null||q.b.c<=0?0:q.atr/q.b.c;
@@ -267,7 +271,7 @@ public final class Engine implements Serializable {
    for(Trade r:accounts[i].trades){
     if(!m.symbol.equals(r.symbol)||r.d!=dir||!source(r.entrySource).equals(route)||r.x<start||r.x>=t||!Double.isFinite(r.pnl))continue;
     // T requires comparable regime + volatility. E uses broader route/direction samples.
-    if(recent&&(!regime.equals(r.regimeAtEntry)||!(r.atrRatio>0&&vol>0&&r.atrRatio>=vol*.5&&r.atrRatio<=vol*2)))continue;
+    if(context&&(!regime.equals(r.regimeAtEntry)||!(r.atrRatio>0&&vol>0&&r.atrRatio>=vol*.5&&r.atrRatio<=vol*2)))continue;
     rows.add(r);
    }
    rows.sort(Comparator.comparingLong(r->r.x));for(Trade r:rows)sc.add(r,mid);
@@ -276,13 +280,13 @@ public final class Engine implements Serializable {
   return best;
  }
  int chooseProfile(Account a,Market m,int d,boolean range,long t){
-  String key=m.symbol+":"+d+":"+(range?"R2":"EMA");int best;String reason;
+  String key=m.symbol+":"+d+":"+(range?"R2":"EMA")+":"+m.regime();int best;String reason;
   if(a.id==4){best=candidate(m,d,range,t,true);reason=best<0?"T: 최근 90일 동일 시장·변동성 표본 미충족":"T: 90일 양구간 흑자·비용 스트레스·PF/MDD 검증";}
   else{
    java.time.ZonedDateTime dt=java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneOffset.UTC);long month=dt.getYear()*12L+dt.getMonthValue();
    if(!settings.autoOptimize){best=1;reason="E 자동 선정 OFF: B 유지";}
    else if(routeMonths.getOrDefault(key,-1L)==month){best=routeChoices.getOrDefault(key,1);reason="E 월별 동결 선택: "+ACC[best];}
-   else{int eligible=candidate(m,d,range,t,false);best=eligible<0?1:eligible;routeMonths.put(key,month);routeChoices.put(key,best);reason=eligible<0?"E: 365일 표본/수익 기준 미충족 B 유지":"E: 365일 양구간 흑자·비용 스트레스·PF/MDD 검증";}
+   else{int eligible=candidate(m,d,range,t,false,true);boolean contextual=eligible>=0;if(!contextual)eligible=candidate(m,d,range,t,false);best=eligible<0?1:eligible;routeMonths.put(key,month);routeChoices.put(key,best);reason=eligible<0?"E: 365일 표본/수익 기준 미충족 B 유지":(contextual?"E: 365일 시장/변동성 적합 · ":"E: 365일 방향/전략 종합 · ")+"양구간 흑자·비용 스트레스·PF/MDD 검증";}
   }
   String sk=a.id+":"+m.symbol;String label=(best<0?"대기":ACC[best])+" · "+(range?"R2":"EMA")+" · "+(d>0?"LONG":"SHORT")+" · "+reason;
   if(!label.equals(selectionReason.get(sk))){selectionHistory.add(t+" | "+sk+" | "+label);if(selectionHistory.size()>2000)selectionHistory.remove(0);}
