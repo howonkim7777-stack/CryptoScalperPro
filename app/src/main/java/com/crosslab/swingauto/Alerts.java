@@ -22,17 +22,17 @@ final class Alerts {
  }
  static void channels(Context c){
   NotificationManager n=manager(c);for(int i=0;i<CHANNELS.length;i++){if(n.getNotificationChannel(CHANNELS[i])!=null)continue;
-   NotificationChannel ch=new NotificationChannel(CHANNELS[i],NAMES[i],i==0?NotificationManager.IMPORTANCE_LOW:NotificationManager.IMPORTANCE_HIGH);
-   ch.setDescription(i==0?"모의매매 상시 감시 · 무음":"CROSSLAB 모의매매 전용음 · 사용자 변경 가능");ch.enableVibration(i!=0);ch.setShowBadge(i!=0);ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-   ch.setSound(i==0?null:sound(c,CHANNELS[i]),i==0?null:new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());n.createNotificationChannel(ch);
+   NotificationChannel ch=new NotificationChannel(CHANNELS[i],NAMES[i],QuietAlertPolicy.trade(i)?NotificationManager.IMPORTANCE_HIGH:NotificationManager.IMPORTANCE_LOW);
+   ch.setDescription(i==0?"모의매매 상시 감시 · 무음":"CROSSLAB 모의매매 전용음 · 사용자 변경 가능");ch.enableVibration(QuietAlertPolicy.trade(i));ch.setShowBadge(QuietAlertPolicy.trade(i));ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+   ch.setSound(!QuietAlertPolicy.trade(i)?null:sound(c,CHANNELS[i]),!QuietAlertPolicy.trade(i)?null:new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());n.createNotificationChannel(ch);
   }
  }
  static PendingIntent tap(Context c){return PendingIntent.getActivity(c,0,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
  static String time(long t){if(t<=0)return "-";SimpleDateFormat f=new SimpleDateFormat("MM-dd HH:mm:ss",Locale.KOREA);f.setTimeZone(TimeZone.getTimeZone("Asia/Seoul"));return f.format(new Date(t));}
- static Notification status(Context c,String text){return new Notification.Builder(c,STATUS).setSmallIcon(R.drawable.ic_trade_small).setContentTitle("CROSSLAB #103 · 모의매매").setContentText(text).setContentIntent(tap(c)).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_SERVICE).build();}
+ static Notification status(Context c,String text){return new Notification.Builder(c,STATUS).setGroup("quiet-service").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY).setSmallIcon(R.drawable.ic_trade_small).setContentTitle("CROSSLAB #104 · 모의매매").setContentText("모의매매 상시 감시 · 상세 상태는 앱 내부").setContentIntent(tap(c)).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_SERVICE).build();}
  static boolean permitted(Context c){return manager(c).areNotificationsEnabled()&&(Build.VERSION.SDK_INT<33||c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED);}
  static boolean send(Context c,String channel,String tag,String title,String body,long when){
-  try{channels(c);if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;
+  try{SharedPreferences p=prefs(c);int index=Arrays.asList(CHANNELS).indexOf(channel);boolean test=tag.startsWith("test:");if(!QuietAlertPolicy.mayPost(index,p.getBoolean(channel,true),p.getBoolean(index<=2?"all_entry":"all_exit",true),test))return false;channels(c);if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;
    NotificationManager nm=manager(c);if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(channel).getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
    Notification n=new Notification.Builder(c,channel).setSmallIcon(R.drawable.ic_trade_small).setContentTitle("CROSSLAB · 모의매매").setContentText(title).setStyle(new Notification.BigTextStyle().bigText(title+"\n"+body)).setContentIntent(tap(c)).setWhen(when).setShowWhen(true).setAutoCancel(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC).build();nm.notify(tag,103,n);return true;
   }catch(Exception ex){prefs(c).edit().putString("notificationError",ex.toString()).apply();return false;}
@@ -53,7 +53,7 @@ final class Alerts {
  }
  static synchronized void expected(Context c,boolean on){
   SharedPreferences p=prefs(c);if(on&&!p.getBoolean("expected",false)){SharedPreferences.Editor ed=p.edit().putLong("start103",System.currentTimeMillis()).putLong("beat",System.currentTimeMillis()).putLong("lastRx",0).putString("reported","").putString("networkReported","").putBoolean("networkAnnounced",false).putBoolean("engineAnnounced",false);for(int i=0;i<6;i++)ed.remove("accountBeat"+i);ed.apply();}
-  p.edit().putBoolean("expected",on).apply();if(on){try{WatchdogReceiver.schedule(c);}catch(Exception ignored){}}else{p.edit().remove("since").remove("hour").remove("reason").remove("reported").remove("networkReported").remove("networkAnnounced").remove("engineAnnounced").putString("health","사용자 중지").apply();WatchdogReceiver.cancel(c);manager(c).cancel(FAULT_ID);}
+  p.edit().putBoolean("expected",on).apply();if(on){try{WatchdogReceiver.schedule(c);}catch(Exception ignored){}}else{p.edit().remove("since").remove("hour").remove("reason").remove("reported").remove("networkReported").remove("networkAnnounced").remove("engineAnnounced").putString("health","사용자 중지").apply();QuietHealth.observe(p,System.currentTimeMillis(),false,false,"","");WatchdogReceiver.cancel(c);manager(c).cancel(FAULT_ID);}
  }
  static synchronized void beat(Context c,long lastRx){if(prefs(c).getBoolean("expected",false))prefs(c).edit().putLong("beat",System.currentTimeMillis()).putLong("lastRx",lastRx).apply();}
  static synchronized void accountBeats(Context c,long[] beats){if(beats==null)return;SharedPreferences.Editor ed=prefs(c).edit();for(int i=0;i<Math.min(6,beats.length);i++)if(beats[i]>0)ed.putLong("accountBeat"+i,beats[i]);ed.apply();}
@@ -63,7 +63,7 @@ final class Alerts {
  static String health(Context c){return prefs(c).getString("health","감시 준비");}
  static synchronized void evaluate(Context c){
   SharedPreferences p=prefs(c);long now=System.currentTimeMillis(),last=p.getLong("beat",0),start=p.getLong("start103",now),rx=p.getLong("lastRx",0);boolean expected=p.getBoolean("expected",false);
-  if(!expected){p.edit().putString("health","사용자 중지").apply();return;}
+  if(!expected){QuietHealth.observe(p,now,false,false,"","");return;}
   String engine=p.getString("reported",""),network=p.getString("networkReported","");boolean grace=now-start<180000;
   if(last<=0||now-last>180000||now<last-60000)engine="공통 엔진 heartbeat 중단";
   if(!grace){
@@ -71,20 +71,14 @@ final class Alerts {
    ArrayList<String> missing=new ArrayList<>();for(int i=0;i<6;i++){long at=p.getLong("accountBeat"+i,0);if(at<=0||now-at>180000||now<at-60000)missing.add(Engine.ACC[i]);}
    if(!missing.isEmpty())engine+=(engine.isEmpty()?"":" · ")+"처리 지연 "+String.join(", ",missing);
   }
-  boolean healthy=engine.isEmpty()&&network.isEmpty()&&!grace;String reason=(engine+(engine.isEmpty()||network.isEmpty()?"":" · ")+network).trim();if(reason.isEmpty()&&grace){p.edit().putString("health","초기 지표·계좌 감시 준비").apply();return;}
-  AlertPolicy.State st=new AlertPolicy.State();st.expected=true;st.since=p.getLong("since",0);st.lastHour=p.getLong("hour",-1);
-  // Recovery requires each account to complete an evaluation after the fault and a fresh network cycle.
-  if(healthy&&st.since>0){for(int i=0;i<6;i++)if(p.getLong("accountBeat"+i,0)<st.since){healthy=false;reason="6개 엔진 정상 처리 재확인 대기";break;}}
-  p.edit().putString("health",healthy?"정상 감시·매매":reason).apply();
-  if(!permitted(c))return;
-  boolean announcedNet=p.getBoolean("networkAnnounced",false),announcedEngine=p.getBoolean("engineAnnounced",false);
-  String detail=reason+"\n마지막 수신 "+time(rx)+" · "+(PaperService.active?"자동 복구 중":"앱 재개 확인 필요");
-  if(!network.isEmpty()&&!announcedNet){send(c,NETWORK,"network:"+now,time(now)+" 통신 장애",detail,now);announcedNet=true;}
-  if(!engine.isEmpty()&&!announcedEngine){send(c,FAULT,"engine:"+now,time(now)+" 비정상 작동",detail,now);announcedEngine=true;}
-  long oldSince=st.since;int out=AlertPolicy.apply(st,now,healthy,reason);
-  if(out==AlertPolicy.REPEAT)send(c,HOURLY,"hour:"+st.lastHour,time(now)+" 미복구 정시 경고",detail+"\n발생 "+time(st.since),now);
-  if(out==AlertPolicy.RECOVER){String body="최신 시세 및 6개 엔진 처리 확인 · 반복 경고 종료\n장애 "+Math.max(0,(now-oldSince)/60000)+"분";if(announcedNet)send(c,NETRECOVER,"network-ok:"+oldSince,time(now)+" 통신 복구",body,now);if(announcedEngine)send(c,RECOVER,"engine-ok:"+oldSince,time(now)+" 정상 복구",body,now);announcedNet=false;announcedEngine=false;}
-  p.edit().putLong("since",st.since).putLong("hour",st.lastHour).putString("reason",st.reason).putBoolean("networkAnnounced",announcedNet).putBoolean("engineAnnounced",announcedEngine).apply();
+  // Connectivity-induced account delay is a network condition, not six separate engine failures.
+  String reported=p.getString("reported","");
+  if(!network.isEmpty()&&reported.isEmpty()&&!engine.contains("heartbeat 중단"))engine="";
+  boolean freshCycle=!grace&&engine.isEmpty()&&network.isEmpty();
+  long since=p.getLong(QuietHealth.P+"since",0);
+  if(freshCycle&&since>0)for(int i=0;i<6;i++)if(p.getLong("accountBeat"+i,0)<since){freshCycle=false;break;}
+  QuietHealth.observe(p,now,true,freshCycle,network,engine);
+
  }
  static boolean test(Context c,String id){return send(c,id,"test:"+id+":"+System.currentTimeMillis(),"[TEST] "+time(System.currentTimeMillis())+" · "+NAMES[Arrays.asList(CHANNELS).indexOf(id)],"알림 경로 점검 · 실제 거래 및 계좌에는 영향 없음",System.currentTimeMillis());}
  static void settings(Context c){settings(c,null);}

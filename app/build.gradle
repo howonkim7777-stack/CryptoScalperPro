@@ -6,14 +6,14 @@ android {
         applicationId 'com.crosslab.swingauto'
         minSdk 26
         targetSdk 34
-        versionCode 103
+        versionCode 104
         versionName '1.0'
     }
     buildTypes {
         debug {
             // Stable separate package for #102 backup migration; keep this ID for all future paper updates.
             applicationIdSuffix '.paper'
-            versionNameSuffix '-103-purple'
+            versionNameSuffix '-104-purple'
         }
     }
     compileOptions {
