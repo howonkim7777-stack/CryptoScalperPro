@@ -31,7 +31,7 @@ public final class RadarCore {
  }
  public static final class Settings implements Serializable{
   private static final long serialVersionUID=1L;
-  public boolean running=false,bypass=true,reconnect=true,quiet=true,score=true,priority=true,prepareAlert=true,nearAlert=true,confirmAlert=true,cancelAlert=false,exitAlert=true,exitMacd=true,exitRsi=true,exitDi=true,exitEma=true,exitVolume=true,exitTrail=false;
+  public boolean running=false,bypass=true,reconnect=true,quiet=true,score=true,strategies=true,priority=true,prepareAlert=true,nearAlert=true,confirmAlert=true,cancelAlert=false,exitAlert=true,exitMacd=true,exitRsi=true,exitDi=true,exitEma=true,exitVolume=true,exitTrail=false;
   public boolean[] monitor=new boolean[12],notify=new boolean[12],enabled=new boolean[20],models=new boolean[12];
   public double[] threshold={0,0,0,0,0,3,3,3,0,55,50,25,0,3,1.5,1.2,0,20,0,.2};
   public int prepare=12,rise=2,advantage=2,confirm=16,minLead=5,valid=20,cool=10,lev=2,hold=120,stale=90;public double tp=2.5,sl=2.5,fee=.05,slip=.02,margin=100,gap=.20,nearAtr=.3,converge=.5,trailAtr=1.5;public boolean trendFilter=false;
@@ -115,10 +115,10 @@ public final class RadarCore {
    int[][] group={{0,1,2,3,9,16},{5,6,7,10,13,17},{14,19},{4,8,11,12},{15,18}};int[] weights={25,25,20,15,15};for(int k=0;k<group.length;k++){int good=0,on=0;for(int j:group[k]){if(e.value[ix][j]>=0)on++;if(e.value[ix][j]==1)good++;}if(on>0)e.weight[ix]+=weights[k]*good/(double)on;}
   }return e;
  }
- public static int modelMask(Eval e,int d,Settings s){int mask=0;if(s.score)for(int i=0;i<6;i++)if(s.models[i]&&e.available[d]>=Q[i]&&e.score[d]>=Q[i])mask|=1<<i;for(int i=0;i<3;i++){if(s.models[i+6]&&e.strategy[d][i])mask|=1<<(i+6);if(s.models[i+9]&&e.strategy[d][i]&&e.available[d]>=12&&e.score[d]>=12)mask|=1<<(i+9);}return mask;}
+ public static int modelMask(Eval e,int d,Settings s){int mask=0;if(s.score)for(int i=0;i<6;i++)if(s.models[i]&&e.available[d]>=Q[i]&&e.score[d]>=Q[i])mask|=1<<i;if(s.strategies)for(int i=0;i<3;i++){if(s.models[i+6]&&e.strategy[d][i])mask|=1<<(i+6);if(s.models[i+9]&&e.strategy[d][i]&&e.available[d]>=12&&e.score[d]>=12)mask|=1<<(i+9);}return mask;}
  public static String models(int mask){StringBuilder b=new StringBuilder();for(int i=0;i<12;i++)if((mask&(1<<i))!=0){if(b.length()>0)b.append("/");b.append(MODELS[i]);}return b.toString();}
  public static final class Watch implements Serializable {
-  private static final long serialVersionUID=1; public long start,posted,expires,lastPrep;public boolean near,previous;public double price;public String stage="감시";public int score,mask;public long id;
+  private static final long serialVersionUID=1; public long start,posted,expires,lastPrep,lastConfirmAlert;public boolean near,previous;public double price;public String stage="감시";public int score,mask;public long id;
   public boolean active(){return start>0;}
   public boolean prepared(long now,int minutes){return posted>0&&now-posted>=minutes*MIN;}
   public void reset(String label){start=posted=expires=0;near=false;stage=label;}

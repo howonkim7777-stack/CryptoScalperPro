@@ -48,17 +48,17 @@ jobs:
           key="$RUNNER_TEMP/radar.jks"
           printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode > "$key"
           mkdir -p deliver
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out deliver/QUANT_RADAR_GOLD_V1.0_100.apk radar/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out deliver/QUANT_RADAR_GOLD_V1.0_101.apk radar/app/build/outputs/apk/debug/app-debug.apk
           rm -f "$key"
       - name: Verify package and signature
         run: |
-          apk=deliver/QUANT_RADAR_GOLD_V1.0_100.apk
+          apk=deliver/QUANT_RADAR_GOLD_V1.0_101.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/radar-signature.txt"
           grep -qi '2487f30ab1e34da24b877e6c963cc5932eb00592f397011f9853ff59b3d14dfa' "$RUNNER_TEMP/radar-signature.txt"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.quantradar.gold' versionCode='100'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.quantradar.gold' versionCode='101'"
           unzip -t "$apk" >/dev/null
       - uses: actions/upload-artifact@v4
         with:
-          name: QUANT_RADAR_GOLD_V1.0_100
-          path: deliver/QUANT_RADAR_GOLD_V1.0_100.apk
+          name: QUANT_RADAR_GOLD_V1.0_101
+          path: deliver/QUANT_RADAR_GOLD_V1.0_101.apk
           if-no-files-found: error
