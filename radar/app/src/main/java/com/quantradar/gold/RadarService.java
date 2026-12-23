@@ -17,25 +17,61 @@ public final class RadarService extends Service {
  static final String[] LABELS={"정상 감시","진입 준비","진입 임박","진입 확정","준비시간 부족","취소 및 만료","청산 검토","통신·엔진 장애","통신·엔진 복구"};
  private RadarStore db;private NotificationManager nm;private ScheduledExecutorService clock,rest;
  private final OkHttpClient http=new OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(20,TimeUnit.SECONDS).pingInterval(25,TimeUnit.SECONDS).build();
- private volatile WebSocket socket;private volatile boolean alive;private long lastSocket,nextConnect,lastFaultHour=-1,lastSave;private int backoff=1;private boolean fault;
+ public static final String QUIET_MONITOR="monitor_silent_102", COMMON_SIGNAL="radar_signal_sound";
+ private static final String HEALTH_TAG="radar-health";private static final int HEALTH_ID=1;
+ private volatile WebSocket socket;private volatile boolean alive;private long lastSocket,nextConnect,lastSave,startedElapsed;private int backoff=1;
+ private final MonitorHealth health=new MonitorHealth();private boolean faultNotified;
  private final long[][] oldAt=new long[12][2];private final int[][] oldScore=new int[12][2];private final long[] evalClock=new long[12];private int repairIndex;
- public static void channels(Context c){NotificationManager n=c.getSystemService(NotificationManager.class);for(int i=0;i<CHANNELS.length;i++){NotificationChannel ch=new NotificationChannel(CHANNELS[i],LABELS[i],i==0?NotificationManager.IMPORTANCE_MIN:i==5?NotificationManager.IMPORTANCE_LOW:NotificationManager.IMPORTANCE_HIGH);ch.setShowBadge(i!=0);n.createNotificationChannel(ch);}}
- @Override public void onCreate(){super.onCreate();db=RadarStore.get(this);nm=getSystemService(NotificationManager.class);channels(this);}
+ public static void channels(Context c){
+  NotificationManager n=c.getSystemService(NotificationManager.class);
+  // Existing signal channel IDs and user-selected sounds remain intact.
+  for(int i=1;i<CHANNELS.length;i++){NotificationChannel ch=new NotificationChannel(CHANNELS[i],LABELS[i],i==5?NotificationManager.IMPORTANCE_LOW:NotificationManager.IMPORTANCE_HIGH);ch.setShowBadge(true);n.createNotificationChannel(ch);}
+  NotificationChannel monitor=new NotificationChannel(QUIET_MONITOR,"정상 감시 (무음)",NotificationManager.IMPORTANCE_LOW);
+  monitor.setSound(null,null);monitor.enableVibration(false);monitor.enableLights(false);monitor.setShowBadge(false);monitor.setDescription("백그라운드 감시 유지용 · 소리 없음");n.createNotificationChannel(monitor);
+  NotificationChannel common=new NotificationChannel(COMMON_SIGNAL,"레이더 공통 신호 알림음",NotificationManager.IMPORTANCE_HIGH);
+  common.setDescription("준비·임박·확정·준비시간 부족·취소·청산 검토 공통 소리");n.createNotificationChannel(common);
+ }
+ public static boolean commonSound(Context c){return c.getSharedPreferences("radar-notification",MODE_PRIVATE).getBoolean("common-signal",false);}
+ public static void commonSound(Context c,boolean enabled){c.getSharedPreferences("radar-notification",MODE_PRIVATE).edit().putBoolean("common-signal",enabled).apply();}
+ // Remove only stale #101 health notifications, not trading signals.
+ private void cleanupOldHealth(){if(getSharedPreferences("radar-notification",MODE_PRIVATE).getBoolean("health-cleanup-102",false))return;
+  for(android.service.notification.StatusBarNotification n:nm.getActiveNotifications()){String key=n.getNotification().getChannelId();if("fault".equals(key)||"restore".equals(key)||"monitor".equals(key))nm.cancel(n.getTag(),n.getId());}
+  getSharedPreferences("radar-notification",MODE_PRIVATE).edit().putBoolean("health-cleanup-102",true).apply();
+ }
+ @Override public void onCreate(){super.onCreate();db=RadarStore.get(this);nm=getSystemService(NotificationManager.class);channels(this);cleanupOldHealth();}
  @Override public IBinder onBind(Intent i){return null;}
  @Override public int onStartCommand(Intent in,int flags,int id){
   if(in!=null&&"STOP".equals(in.getAction())){synchronized(db){db.d.settings.running=false;db.save();}stopSelf();return START_NOT_STICKY;}
   if(!db.d.settings.running){stopSelf();return START_NOT_STICKY;}
-  startForeground(100,notification("monitor","QUANT RADAR (GOLD)","공개시세 감시 · 주문 없음",-1,true));
-  if(!alive){alive=true;synchronized(db){db.started=System.currentTimeMillis();Arrays.fill(db.d.lastBoundary,0);for(Market m:db.market){m.lastClosedEval=0;m.lastEvent=0;}db.network="접속 중";}clock=Executors.newSingleThreadScheduledExecutor();rest=Executors.newSingleThreadScheduledExecutor();clock.scheduleWithFixedDelay(()->safe(this::tick),0,2,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(()->safe(this::repair),0,8,TimeUnit.SECONDS);}
+  startForeground(100,notification(QUIET_MONITOR,"QUANT RADAR (GOLD)","공개시세 감시 · 주문 없음",-1,true));
+  if(!alive){alive=true;startedElapsed=SystemClock.elapsedRealtime();health.reset();faultNotified=false;synchronized(db){db.monitorActive=true;db.started=System.currentTimeMillis();Arrays.fill(db.d.lastBoundary,0);for(Market m:db.market){m.lastClosedEval=0;m.lastEvent=0;}db.network="접속 중";}clock=Executors.newSingleThreadScheduledExecutor();rest=Executors.newSingleThreadScheduledExecutor();clock.scheduleWithFixedDelay(()->safe(this::tick),0,2,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(()->safe(this::repair),0,8,TimeUnit.SECONDS);}
   return START_STICKY;
  }
- private void safe(Runnable r){try{if(alive)r.run();}catch(Throwable ex){synchronized(db){db.network="엔진 오류: "+ex.getClass().getSimpleName();db.online=false;}post("fault","엔진 작업 오류",ex.getClass().getSimpleName(),-1);}}
+ private void safe(Runnable r){try{if(alive)r.run();}catch(Throwable ex){synchronized(db){if(!alive||!db.d.settings.running)return;db.network="엔진 오류: "+ex.getClass().getSimpleName();db.online=false;healthAlert(health.observe(SystemClock.elapsedRealtime(),System.currentTimeMillis(),true,true),"엔진 작업 오류",db.network);}}}
+ private void healthAlert(MonitorHealth.Event event,String title,String body){
+  if(event==MonitorHealth.Event.ALERT){faultNotified=post("fault",title,body,-1)||faultNotified;}
+  else if(event==MonitorHealth.Event.RESTORED){nm.cancel(HEALTH_TAG,HEALTH_ID);if(faultNotified)post("restore","감시 복구",body,-1);faultNotified=false;}
+ }
  private Notification notification(String key,String title,String body,int symbol,boolean permanent){
   Intent open=new Intent(this,MainActivity.class).putExtra("symbol",symbol).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
   PendingIntent pi=PendingIntent.getActivity(this,symbol+20,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-  return new Notification.Builder(this,key).setSmallIcon(R.drawable.ic_status).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(pi).setOngoing(permanent).setOnlyAlertOnce(permanent).setShowWhen(true).build();
+  Notification.Builder b=new Notification.Builder(this,key).setSmallIcon(R.drawable.ic_status).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(pi).setOngoing(permanent).setOnlyAlertOnce(permanent).setShowWhen(!permanent);
+  if(permanent)b.setCategory(Notification.CATEGORY_SERVICE).setPriority(Notification.PRIORITY_LOW);
+  else b.setAutoCancel(true);
+  return b.build();
  }
- private boolean post(String key,String title,String body,int i){if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return false;NotificationChannel ch=nm.getNotificationChannel(key);if(!nm.areNotificationsEnabled()||ch==null||ch.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;try{nm.notify((int)(System.nanoTime()&0x7fffffff),notification(key,title,body,i,false));return true;}catch(Exception e){return false;}}
+ private boolean post(String key,String title,String body,int i){
+  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return false;
+  NotificationChannel ch=nm.getNotificationChannel(key);if(!nm.areNotificationsEnabled()||ch==null||ch.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
+  boolean isHealth="fault".equals(key)||"restore".equals(key);
+  String actual=!isHealth&&commonSound(this)?COMMON_SIGNAL:key;
+  NotificationChannel chosen=nm.getNotificationChannel(actual);if(chosen==null||chosen.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
+  try{Notification n=notification(actual,title,body,i,false);
+   if(isHealth){nm.cancel(HEALTH_TAG,HEALTH_ID);nm.notify(HEALTH_TAG,HEALTH_ID,n);}
+   else nm.notify("radar-signal",(int)(System.nanoTime()&0x7fffffff),n);
+   return true;
+  }catch(Exception e){return false;}
+ }
  private static String fmt(double a){return Double.isFinite(a)?String.format(Locale.US,"%.5f",a):"N/A";}
  private String msg(int i,int d,Eval e,int mask){return SYMBOLS[i]+" "+direction(d)+" | "+MainActivity.time(db.now())+" | "+fmt(db.market[i].price)+" | "+e.score[d]+"/"+e.available[d]+" "+models(mask)+" | 교차 예상 "+fmt(e.eta[d])+"분 | 이격 "+fmt(e.distance[d])+" ATR";}
  private void connect(){if(!alive)return;StringBuilder streams=new StringBuilder();for(String s:SYMBOLS)for(int tf:TF){if(streams.length()>0)streams.append('/');streams.append(s.toLowerCase(Locale.US)).append("@kline_").append(tf==60?"1h":tf+"m");}
@@ -50,8 +86,16 @@ public final class RadarService extends Service {
  private void lost(WebSocket w){synchronized(db){if(socket!=w)return;socket=null;db.online=false;Arrays.fill(db.d.lastBoundary,0);db.network="재연결 대기";nextConnect=System.currentTimeMillis()+backoff*1000L;backoff=Math.min(60,backoff*2);}}
  private void tick(){long wall=System.currentTimeMillis();synchronized(db){if(!alive)return;Settings s=db.d.settings;if(!s.running){stopSelf();return;}if(socket!=null&&lastSocket>0&&wall-lastSocket>s.stale*1000L){WebSocket w=socket;w.cancel();lost(w);}if(socket==null&&wall>=nextConnect&&(s.reconnect||db.reconnects==0)){db.reconnects++;lastSocket=wall;connect();}
   long now=db.now();int ready=0,needed=0;for(int i=0;i<12;i++)if(s.monitor[i]){needed++;Market m=db.market[i];if(m.fresh(now,s)&&m.ready(now))ready++;for(int d=0;d<2;d++){Watch w=db.d.watches[i][d];if(w.active()&&now>=w.expires)cancel(i,d,m.preview,"유효시간 만료",now);}}
-  db.online=needed>0&&ready==needed;boolean bad=needed>0&&!db.online&&wall-db.started>90_000;db.network=(db.online?"정상":"동기화/지연")+" "+ready+"/"+needed+(s.bypass?" · BYPASS":"");
-  long hour=wall/3600000;if(bad&&(!fault||hour!=lastFaultHour)){post("fault","감시 데이터 지연",db.network+" · 확정/가상 신규체결 보류",-1);lastFaultHour=hour;}if(!bad&&fault)post("restore","감시 복구",db.network,-1);fault=bad;
+  db.online=needed>0&&ready==needed;db.network=(needed==0?"감시 종목 없음":db.online?"정상":"동기화/지연")+" "+ready+"/"+needed+(s.bypass?" · BYPASS":"");
+  long elapsed=SystemClock.elapsedRealtime();
+  if(needed==0){health.reset();faultNotified=false;nm.cancel(HEALTH_TAG,HEALTH_ID);}
+  else {
+   // Keep strict per-symbol freshness/history checks; debounce only sounds.
+   boolean grace=elapsed-startedElapsed<MonitorHealth.STARTUP_MS&&!health.fault();
+   if(grace)health.reset();
+   else healthAlert(health.observe(elapsed,wall,!db.online,false),"감시 데이터 지연",db.network+(db.online?"":" · 지연 종목 확정/가상 신규체결 보류"));
+   if(health.fault()&&db.online)db.network+=" · 복구 확인 중";
+  }
   for(Virtual v:db.d.virtual)if(v.entryTime==0&&!v.done()&&now-v.signal>90_000)v.status="취소";
   if(wall-lastSave>=10000){lastSave=wall;db.save();}
  }}
@@ -93,5 +137,5 @@ public final class RadarService extends Service {
    if(db.d.settings.enabled[19])try{JSONArray a=array("/futures/data/openInterestHist?symbol="+m.sym+"&period=5m&limit=2");if(a.length()==2){JSONObject p=a.getJSONObject(0),q=a.getJSONObject(1);double oi=100*(q.getDouble("sumOpenInterest")/p.getDouble("sumOpenInterest")-1);synchronized(db){m.oi=oi;m.oiTime=q.getLong("timestamp");}}}catch(Exception ignored){}
   }
  }catch(Exception e){synchronized(db){db.network="공개 API 수신 대기: "+e.getMessage();}}finally{repairIndex=(repairIndex+1)%12;}}
- @Override public void onDestroy(){alive=false;if(socket!=null)socket.cancel();if(clock!=null)clock.shutdownNow();if(rest!=null)rest.shutdownNow();http.dispatcher().cancelAll();synchronized(db){db.online=false;db.network="정지";db.save();}stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+ @Override public void onDestroy(){alive=false;if(socket!=null)socket.cancel();if(clock!=null)clock.shutdownNow();if(rest!=null)rest.shutdownNow();http.dispatcher().cancelAll();synchronized(db){db.monitorActive=false;db.online=false;db.started=0;db.network="정지";db.save();}nm.cancel(HEALTH_TAG,HEALTH_ID);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
 }

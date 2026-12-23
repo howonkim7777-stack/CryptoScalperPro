@@ -8,7 +8,7 @@ import static com.quantradar.gold.RadarCore.*;
 public final class RadarStore {
  private static RadarStore instance;
  public static synchronized RadarStore get(Context c){if(instance==null)instance=new RadarStore(c.getApplicationContext());return instance;}
- public final Market[] market=new Market[12];public final AtomicFile file;public Data d;public String diskError="",network="대기";public long started,received,serverOffset;public int reconnects;public boolean online;
+ public final Market[] market=new Market[12];public final AtomicFile file;public Data d;public String diskError="",network="대기";public long started,received,serverOffset;public int reconnects;public boolean online,monitorActive;
  private RadarStore(Context c){file=new AtomicFile(new File(c.getFilesDir(),"radar-v1.dat"));d=new Data();if(file.getBaseFile().exists())try(ObjectInputStream in=new ObjectInputStream(file.openRead())){d=(Data)in.readObject();}catch(Exception e){diskError="저장 파일 읽기 실패: "+e.getClass().getSimpleName();}for(int i=0;i<12;i++)market[i]=new Market(SYMBOLS[i]);}
  public synchronized boolean save(){if(!diskError.isEmpty())return false;FileOutputStream f=null;try{f=file.startWrite();ObjectOutputStream o=new ObjectOutputStream(f);o.writeObject(d);o.flush();file.finishWrite(f);return true;}catch(Exception e){if(f!=null)file.failWrite(f);diskError="저장 실패: "+e.getClass().getSimpleName();return false;}}
  public long now(){return System.currentTimeMillis()+serverOffset;}
