@@ -106,7 +106,7 @@ public final class RadarService extends Service {
    if(m.lastClosedEval!=end){m.lastClosedEval=end;Eval c=evaluate(m,s,false,end,db.d.channels[i],false);m.confirmed=c;
     boolean contiguous=db.d.lastBoundary[i]==end-MIN&&db.d.evaluatedVersion[i]==s.configVersion;db.d.lastBoundary[i]=end;db.d.evaluatedVersion[i]=s.configVersion;
     for(int d=0;d<2;d++){int mask=modelMask(c,d,s);int delta=mask&~db.d.masks[i][d];db.d.masks[i][d]=mask;
-     if(contiguous&&now-end<=30_000){delta|=closedD(i,d,c,end,now);if(delta!=0)confirm103(i,d,c,delta,end,now);}else{for(int k:new int[]{12,13})db.d.modelWatches[i][d][k].previous=c.prep[d][3];}
+     if(contiguous&&now-end<=30_000){delta|=closedD(i,d,c,end,now);if(delta!=0)confirm103(i,d,c,delta,end,now);}else{for(int model:new int[]{12,13})db.d.modelWatches[i][d][model].previous=c.prep[d][3];}
     }
    }
    if(now-evalClock[i]>=1500){evalClock[i]=now;Eval e=evaluate(m,s,true,now,db.d.channels[i],true);m.preview=e;for(int d=0;d<2;d++)preview103(i,d,e,now);exits(i,m,e);}

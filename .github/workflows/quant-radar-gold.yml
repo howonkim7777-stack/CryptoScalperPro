@@ -37,8 +37,9 @@ jobs:
           done
           javac -d "$RUNNER_TEMP/legacy-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java "$RUNNER_TEMP/legacy-src/"*.java radar/tests/LegacyFixture103.java
           java -cp "$RUNNER_TEMP/legacy-classes" com.quantradar.gold.LegacyFixture103 "$RUNNER_TEMP/legacy.dat"
-          javac -d "$RUNNER_TEMP/new-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java radar/app/src/main/java/com/quantradar/gold/{RadarCore,RadarStore,Strategy103}.java radar/tests/Migration103Test.java
+          javac -d "$RUNNER_TEMP/new-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java radar/app/src/main/java/com/quantradar/gold/{RadarCore,RadarStore,Strategy103}.java radar/tests/Migration103Test.java radar/tests/DReplay103Test.java
           java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Migration103Test "$RUNNER_TEMP/legacy.dat" "$RUNNER_TEMP/new.dat"
+          java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.DReplay103Test
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
