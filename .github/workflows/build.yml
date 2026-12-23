@@ -4,7 +4,7 @@ name: Build Swing Blue V0.9 APK
 on:
   workflow_dispatch:
   push:
-    branches: [swing-blue-v09-132-ui-alerts]
+    branches: [swing-blue-v09-138-quiet-alerts]
     paths:
       - 'app/**'
       - 'build.gradle'
@@ -23,6 +23,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prove strategy and persisted account files unchanged; test silent policy
+        shell: bash
+        run: |
+          git fetch --depth=1 origin 2937fd0b199876635de9507aaa92ff63c558e16d
+          python3 - <<'PYCODE'
+          import subprocess
+          p='app/src/main/java/com/scalper/pro/'
+          allowed={'MainActivity.java','SwingAlerts.java','SwingWatchdog.java','QuietAlertPolicy.java','QuietHealth.java','QuietAlertPanel.java'}
+          changed=subprocess.check_output(['git','diff','--name-only','FETCH_HEAD','HEAD','--',p],text=True).splitlines()
+          assert all(x.rsplit('/',1)[-1] in allowed for x in changed),changed
+          print('PASS all strategy, engine, connection and account serialization code unchanged')
+          PYCODE
+          mkdir -p "$RUNNER_TEMP/quiet-test"
+          javac -d "$RUNNER_TEMP/quiet-test" app/src/main/java/com/scalper/pro/QuietAlertPolicy.java tests/QuietPolicySelfTest.java
+          java -cp "$RUNNER_TEMP/quiet-test" com.scalper.pro.QuietPolicySelfTest
       - name: Java 17
         uses: actions/setup-java@v4
         with:
@@ -52,7 +67,7 @@ jobs:
           java -cp "$RUNNER_TEMP/swing-tests" com.scalper.pro.L2SignalTest
 
       - name: Check lint and assemble debug APK
-        run: gradle --no-daemon --stacktrace :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :app:lintDebug :app:testDebugUnitTest :app:assembleDebug || { cat app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt || true; exit 1; }
 
       - name: Sign APK with persistent private key when configured
         shell: bash
@@ -87,7 +102,7 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/package.txt"
           head -1 "$RUNNER_TEMP/package.txt"
-          grep -q "name='com.swingblue.paper' versionCode='14' versionName='0.9'" "$RUNNER_TEMP/package.txt"
+          grep -q "name='com.swingblue.paper' versionCode='15' versionName='0.9'" "$RUNNER_TEMP/package.txt"
 
       - name: Verify SB launcher and sound payload
         run: |
@@ -104,7 +119,7 @@ jobs:
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: Swing_Blue_V0.9_build_${{ github.run_number }}_SIGNED_APK
+          name: Swing_Blue_V0.9_138_SIGNED_APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 

@@ -21,11 +21,11 @@ final class SwingAlerts {
   
   for(int i=0;i<IDS.length;i++){
    String id=IDS[i];if(n.getNotificationChannel(id)!=null)continue;
-   NotificationChannel ch=new NotificationChannel(id,NAMES[i],i==0?NotificationManager.IMPORTANCE_LOW:NotificationManager.IMPORTANCE_HIGH);
+   NotificationChannel ch=new NotificationChannel(id,NAMES[i],QuietAlertPolicy.trade(i)?NotificationManager.IMPORTANCE_HIGH:NotificationManager.IMPORTANCE_LOW);
    ch.setDescription(i==0?"실행 유지용 · 무음 · 상태줄 표시는 Android 설정에 따름":"SWING BLUE 모의매매 · 사용자 소리 및 진동 지정 가능");
-   ch.setShowBadge(i!=0);
-   ch.enableVibration(i!=0);
-   if(i==0)ch.setSound(null,null);
+   ch.setShowBadge(QuietAlertPolicy.trade(i));
+   ch.enableVibration(QuietAlertPolicy.trade(i));
+   if(!QuietAlertPolicy.trade(i))ch.setSound(null,null);
    else ch.setSound(sound(c,id),new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
    n.createNotificationChannel(ch);
   }
@@ -38,19 +38,19 @@ final class SwingAlerts {
  // Explicit user opt-in: launch platform sound picker for a single channel. Existing channel
  // settings are never rewritten; raw resource defaults apply to newly created categories.
  static PendingIntent tap(Context c){Intent i=new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);return PendingIntent.getActivity(c,721,i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);}
- static Notification ongoing(Context c){channels(c);return new Notification.Builder(c,"service_status").setSmallIcon(R.drawable.ic_trade_small).setContentTitle("SWING BLUE · PAPER TRADING").setContentText("모의매매 상시 감시 · 실제 주문 없음").setContentIntent(tap(c)).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_SERVICE).build();}
+ static Notification ongoing(Context c){channels(c);return new Notification.Builder(c,"service_status").setGroup("quiet-service").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY).setSmallIcon(R.drawable.ic_trade_small).setContentTitle("SWING BLUE · PAPER TRADING").setContentText("모의매매 상시 감시 · 실제 주문 없음").setContentIntent(tap(c)).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_SERVICE).build();}
  static String stamp(long time){SimpleDateFormat f=new SimpleDateFormat("HH:mm:ss",Locale.KOREA);f.setTimeZone(TimeZone.getTimeZone("Asia/Seoul"));return f.format(new Date(time));}
  static String num(double n){return String.format(Locale.US,"%.6f",n);}
  static boolean enabled(Context c,String id){
   SharedPreferences p=prefs(c);
   if((id.equals("long_entry")||id.equals("short_entry"))&&!p.getBoolean("all_entry",true))return false;
   if(Arrays.asList("take_profit","stop_loss","manual_exit","auto_exit","emergency_exit").contains(id)&&!p.getBoolean("all_exit",true))return false;
-  return p.getBoolean(id,true);
+  return QuietAlertPolicy.trade(Arrays.asList(IDS).indexOf(id))&&p.getBoolean(id,true);
  }
  static boolean send(Context c,String channel,String tag,String title,String body,long when,boolean test){
   try{
    channels(c);
-   if(!test&&!enabled(c,channel))return false;
+   if(!QuietAlertPolicy.mayPost(Arrays.asList(IDS).indexOf(channel),enabled(c,channel),true,test))return false;
    NotificationManager nm=manager(c);
    if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;
    if(!nm.areNotificationsEnabled()||nm.getNotificationChannel(channel).getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
