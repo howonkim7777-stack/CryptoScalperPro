@@ -1,0 +1,137 @@
+package com.quantradar.gold;
+
+import java.io.Serializable;
+import java.util.*;
+
+/** Independent, platform-neutral public-market research engine. No order or account API. */
+public final class RadarCore {
+ public static final long MIN=60000L;
+ public static final String[] SYMBOLS={"BTCUSDT","ETHUSDT","XRPUSDT","BNBUSDT","SOLUSDT","TRXUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","SUIUSDT","LTCUSDT"};
+ public static final int[] TF={1,3,5,15,60};
+ public static final String[] NAMES={"15m EMA20/99","15m EMA99 기울기","5m EMA7/20/50","5m EMA20 기울기","5m MACD 방향","3m MACD 교차","1m MACD 교차","3m MACD 가속","5m MACD 0선","5m RSI14","1m RSI6","5m ADX14","5m DI","3m Stochastic","5m RVOL","5m ATR 확장","1m VWAP","3m 채널 돌파","5m BB 확장","5m OI"};
+ public static final String[] MODELS={"Q1","Q2","Q3","Q4","Q5","Q6","A1","B1","C1","A2","B2","C2"};
+ public static final int[] Q={8,10,12,14,16,18};
+ public static class Bar implements Serializable {
+  private static final long serialVersionUID=1L;
+  public final long t; public final double o,h,l,c,v,q;
+  public Bar(long t,double o,double h,double l,double c,double v,double q){this.t=t;this.o=o;this.h=h;this.l=l;this.c=c;this.v=v;this.q=q;}
+  public boolean valid(){return t>=0&&finite(o)&&finite(h)&&finite(l)&&finite(c)&&finite(v)&&finite(q)&&l>0&&h>=Math.max(o,c)&&l<=Math.min(o,c)&&h>=l&&v>=0&&q>=0;}
+ }
+ public static boolean finite(double x){return Double.isFinite(x);}
+ public static final class Series {
+  public final int tf; private final TreeMap<Long,Bar> closed=new TreeMap<>(); public Bar live;
+  public Series(int tf){this.tf=tf;}
+  public boolean put(Bar b,boolean isClosed){if(!b.valid()||b.t%(tf*MIN)!=0)return false;
+   if(isClosed){closed.put(b.t,b);while(closed.size()>(tf==1?1600:500))closed.pollFirstEntry();if(live!=null&&live.t<=b.t)live=null;return true;}
+   if((closed.isEmpty()||b.t>closed.lastKey())&&(live==null||b.t>=live.t)){live=b;return true;}return false;
+  }
+  public long last(){return closed.isEmpty()?-1:closed.lastKey();}
+  public boolean ready(long now){long expected=now/(tf*MIN)*(tf*MIN)-tf*MIN;if(closed.size()<120||last()!=expected)return false;long next=-1;for(Bar b:closed.values()){if(next>=0&&b.t!=next)return false;next=b.t+tf*MIN;}return true;}
+  public List<Bar> list(boolean progress){ArrayList<Bar> a=new ArrayList<>(closed.values());if(progress&&live!=null&&(a.isEmpty()||live.t==a.get(a.size()-1).t+tf*MIN))a.add(live);return a;}
+ }
+ public static final class Settings implements Serializable{
+  private static final long serialVersionUID=1L;
+  public boolean running=false,bypass=true,reconnect=true,quiet=true,score=true,priority=true,prepareAlert=true,nearAlert=true,confirmAlert=true,cancelAlert=false,exitAlert=true,exitMacd=true,exitRsi=true,exitDi=true,exitEma=true,exitVolume=true,exitTrail=false;
+  public boolean[] monitor=new boolean[12],notify=new boolean[12],enabled=new boolean[20],models=new boolean[12];
+  public double[] threshold={0,0,0,0,0,3,3,3,0,55,50,25,0,3,1.5,1.2,0,20,0,.2};
+  public int prepare=12,rise=2,advantage=2,confirm=16,minLead=5,valid=20,cool=10,lev=2,hold=120,stale=90;public double tp=2.5,sl=2.5,fee=.05,slip=.02,margin=100,gap=.20,nearAtr=.3,converge=.5,trailAtr=1.5;public boolean trendFilter=false;
+  public Settings(){Arrays.fill(monitor,true);Arrays.fill(notify,true);Arrays.fill(enabled,true);enabled[19]=false;Arrays.fill(models,true);}
+ }
+ public static final class Frame {
+  public final List<Bar>b;public final double[] e7,e20,e50,e99,dif,dea,hist,atr,adx,plus,minus,rsi6,rsi14,k,d,bb,mid,rvol,ar;
+  public final int i;
+  public Frame(List<Bar>b){
+   this.b=b;i=b.size()-1;int n=b.size();double[] close=new double[n],high=new double[n],low=new double[n],volume=new double[n],tr=new double[n],pd=new double[n],md=new double[n],gain=new double[n],loss=new double[n];
+   for(int j=0;j<n;j++){Bar x=b.get(j);close[j]=x.c;high[j]=x.h;low[j]=x.l;volume[j]=x.v;tr[j]=j==0?x.h-x.l:Math.max(x.h-x.l,Math.max(Math.abs(x.h-close[j-1]),Math.abs(x.l-close[j-1])));if(j>0){double up=x.h-high[j-1],dn=low[j-1]-x.l;pd[j]=up>dn&&up>0?up:0;md[j]=dn>up&&dn>0?dn:0;gain[j]=Math.max(0,x.c-close[j-1]);loss[j]=Math.max(0,close[j-1]-x.c);}}
+   e7=ema(close,7);e20=ema(close,20);e50=ema(close,50);e99=ema(close,99);double[] a=ema(close,12),z=ema(close,26);dif=new double[n];hist=new double[n];for(int j=0;j<n;j++)dif[j]=a[j]-z[j];dea=ema(dif,9);for(int j=0;j<n;j++)hist[j]=dif[j]-dea[j];
+   atr=wilder(tr,14);double[] p=wilder(pd,14),m=wilder(md,14),dx=new double[n];plus=new double[n];minus=new double[n];for(int j=0;j<n;j++){plus[j]=atr[j]>0?100*p[j]/atr[j]:0;minus[j]=atr[j]>0?100*m[j]/atr[j]:0;dx[j]=plus[j]+minus[j]>0?100*Math.abs(plus[j]-minus[j])/(plus[j]+minus[j]):0;}adx=wilder(dx,14);rsi6=rsi(gain,loss,6);rsi14=rsi(gain,loss,14);
+   double[] raw=new double[n];Arrays.fill(raw,Double.NaN);for(int j=13;j<n;j++){double hi=range(high,j-13,j,true),lo=range(low,j-13,j,false);raw[j]=hi>lo?100*(close[j]-lo)/(hi-lo):50;}k=sma(raw,3);d=sma(k,3);bb=new double[n];mid=new double[n];rvol=new double[n];ar=new double[n];Arrays.fill(bb,Double.NaN);Arrays.fill(mid,Double.NaN);Arrays.fill(rvol,Double.NaN);Arrays.fill(ar,Double.NaN);
+   for(int j=19;j<n;j++){double mean=mean(close,j-19,j),sum=0;for(int h=j-19;h<=j;h++)sum+=(close[h]-mean)*(close[h]-mean);mid[j]=mean;bb[j]=mean>0?4*Math.sqrt(sum/20)/mean:Double.NaN;if(j>=20){double vm=mean(volume,j-20,j-1),am=mean(atr,j-20,j-1);rvol[j]=vm>0?volume[j]/vm:Double.NaN;ar[j]=am>0?atr[j]/am:Double.NaN;}}
+  }
+  public double now(double[] x){return i<0?Double.NaN:x[i];}
+  public double last(){return i<0?Double.NaN:b.get(i).c;}
+  public double prevExtreme(int count,boolean high){if(i<count)return Double.NaN;double v=high?-Double.MAX_VALUE:Double.MAX_VALUE;for(int j=i-count;j<i;j++)v=high?Math.max(v,b.get(j).h):Math.min(v,b.get(j).l);return v;}
+ }
+ static double[] ema(double[]a,int n){double[] v=new double[a.length];if(a.length==0)return v;v[0]=a[0];double k=2.0/(n+1);for(int i=1;i<a.length;i++)v[i]=v[i-1]+k*(a[i]-v[i-1]);return v;}
+ static double[] wilder(double[]a,int n){double[] v=new double[a.length];if(a.length==0)return v;v[0]=a[0];for(int i=1;i<a.length;i++)v[i]=v[i-1]+(a[i]-v[i-1])/n;return v;}
+ static double[] rsi(double[]g,double[]l,int n){double[] a=wilder(g,n),b=wilder(l,n),v=new double[g.length];for(int i=0;i<v.length;i++)v[i]=b[i]==0?(a[i]==0?50:100):100-100/(1+a[i]/b[i]);return v;}
+ static double[] sma(double[]a,int n){double[] v=new double[a.length];Arrays.fill(v,Double.NaN);for(int i=n-1;i<a.length;i++)v[i]=mean(a,i-n+1,i);return v;}
+ static double mean(double[]a,int lo,int hi){double t=0;if(lo<0||hi>=a.length||hi<lo)return Double.NaN;for(int i=lo;i<=hi;i++){if(!finite(a[i]))return Double.NaN;t+=a[i];}return t/(hi-lo+1);}
+ static double range(double[]a,int lo,int hi,boolean max){double r=max?-Double.MAX_VALUE:Double.MAX_VALUE;for(int i=lo;i<=hi;i++)r=max?Math.max(r,a[i]):Math.min(r,a[i]);return r;}
+ static boolean rise(Frame f,double[]a,int n,int s){return f.i>=n&&s*(a[f.i]-a[f.i-n])>0;}
+ static boolean allRise(Frame f,double[]a,int n,int s){if(f.i<n)return false;for(int i=f.i-n+1;i<=f.i;i++)if(!(s*(a[i]-a[i-1])>0))return false;return true;}
+ static boolean cross(Frame f,double[]a,double[]b,int bars,int s){if(f.i<1||s*(a[f.i]-b[f.i])<=0)return false;for(int i=f.i;i>0&&i>f.i-bars;i--)if(s*(a[i]-b[i])>0&&s*(a[i-1]-b[i-1])<=0)return true;return false;}
+ static boolean zeroCross(Frame f,double[]a,double level,int bars,int s){if(f.i<1||s*(a[f.i]-level)<=0)return false;for(int i=f.i;i>0&&i>f.i-bars;i--)if(s*(a[i]-level)>0&&s*(a[i-1]-level)<=0)return true;return false;}
+ static boolean between(double x,double a,double b){return x>=a&&x<=b;}
+ public static final class Market {
+  public final String sym;public final Series[] frames=new Series[5];public long lastRx,lastEvent,lastEval,lastClosedEval;public double price=Double.NaN,change=Double.NaN,oi=Double.NaN,funding=Double.NaN;public long oiTime,fundTime;public boolean supported=false; public String status="초기화";public Eval preview,confirmed;public Frame[] shown;
+  public Market(String s){sym=s;for(int i=0;i<TF.length;i++)frames[i]=new Series(TF[i]);}
+  public Series frame(int tf){for(Series f:frames)if(f.tf==tf)return f;throw new IllegalArgumentException();}
+  public boolean ready(long now){for(int i=0;i<4;i++)if(!frames[i].ready(now))return false;return supported;}
+  public boolean fresh(long now,Settings s){return supported&&lastEvent>0&&now>=lastEvent&&now-lastEvent<=s.stale*1000L;}
+  public double vwap(boolean progress){List<Bar>a=frames[0].list(progress);if(a.isEmpty())return Double.NaN;long day=a.get(a.size()-1).t/86400000L*86400000L;double q=0,v=0;boolean start=false;for(Bar x:a)if(x.t>=day){start|=x.t==day;q+=x.q;v+=x.v;}return start&&v>0?q/v:Double.NaN;}
+ }
+ public static final class Eval {
+  public final int[][] value=new int[2][20];public final double[][] actual=new double[2][20]; public final int[] score=new int[2],available=new int[2];public final double[] eta={Double.NaN,Double.NaN},distance={Double.NaN,Double.NaN},gap={Double.NaN,Double.NaN},weight={0,0},support={Double.NaN,Double.NaN},resist={Double.NaN,Double.NaN};
+  public final boolean[][] prep=new boolean[2][3],strategy=new boolean[2][3];public final long time; public final boolean provisional;
+  public Eval(long time,boolean p){this.time=time;provisional=p;for(double[] r:actual)Arrays.fill(r,Double.NaN);for(int[] r:value)Arrays.fill(r,-1);}
+  public void add(int d,int k,boolean test,double a,Settings s,boolean valid){actual[d][k]=a;value[d][k]=!s.enabled[k]?-2:!valid?-1:test?1:0;if(value[d][k]>=0){available[d]++;if(test)score[d]++;}}
+ }
+ public static final class Channel implements Serializable{private static final long serialVersionUID=1;public double level=Double.NaN;public long expires,seedTime;}
+ public static Eval evaluate(Market m,Settings s,boolean progress,long now,Channel[] channel,boolean update){
+  Frame[] f=new Frame[5];for(int j=0;j<5;j++)f[j]=new Frame(m.frames[j].list(progress));if(progress)m.shown=f;Eval e=new Eval(now,progress);
+  Frame a=f[0],b=f[1],c=f[2],d=f[3];if(a.i<99||b.i<99||c.i<99||d.i<99)return e;
+  double vwap=m.vwap(progress);boolean oiReady=finite(m.oi)&&now>=m.oiTime&&now-m.oiTime<=12*MIN;
+  for(int ix=0;ix<2;ix++){int z=ix==0?1:-1;double p=a.last(),atr=c.now(c.atr),atr3=b.now(b.atr),h=b.now(b.hist),signed=z*h,vel=b.i>=2?z*(h-b.hist[b.i-2])/2:Double.NaN;
+   e.distance[ix]=atr>0?z*(p-c.now(c.e20))/atr:Double.NaN;e.gap[ix]=atr3>0?Math.abs(h)/atr3:Double.NaN;double eta=signed<0&&vel>0?-signed/vel*3:Double.NaN;e.eta[ix]=allRise(b,b.hist,2,z)&&finite(e.gap[ix])&&e.gap[ix]<=s.gap?eta:Double.NaN;
+   boolean tend=z*(d.now(d.e20)-d.now(d.e99))>0; if(s.trendFilter&&(!tend||!rise(c,c.e20,3,z)))e.eta[ix]=Double.NaN;
+   double de=d.now(d.atr),cSlope=atr>0?(c.now(c.e20)-c.e20[c.i-3])/atr:Double.NaN;
+   e.add(ix,0,tend,d.now(d.e20)-d.now(d.e99),s,true);
+   e.add(ix,1,rise(d,d.e99,4,z),de>0?(d.now(d.e99)-d.e99[d.i-4])/de:Double.NaN,s,de>0);
+   e.add(ix,2,z*(c.now(c.e7)-c.now(c.e20))>0&&z*(c.now(c.e20)-c.now(c.e50))>0,c.now(c.e7)-c.now(c.e50),s,true);
+   e.add(ix,3,z*cSlope>0,cSlope,s,finite(cSlope));e.add(ix,4,z*c.now(c.hist)>0,c.now(c.hist),s,true);
+   e.add(ix,5,cross(b,b.dif,b.dea,(int)s.threshold[5],z),h,s,true);e.add(ix,6,cross(a,a.dif,a.dea,(int)s.threshold[6],z),a.now(a.hist),s,true);
+   e.add(ix,7,allRise(b,b.hist,(int)s.threshold[7],z),h-b.hist[b.i-1],s,true);e.add(ix,8,z*c.now(c.dif)>0,c.now(c.dif),s,true);
+   double r=c.now(c.rsi14);e.add(ix,9,z==1?between(r,s.threshold[9],70):between(r,30,100-s.threshold[9]),r,s,true);
+   e.add(ix,10,zeroCross(a,a.rsi6,s.threshold[10],3,z),a.now(a.rsi6),s,true);
+   e.add(ix,11,c.now(c.adx)>=s.threshold[11],c.now(c.adx),s,true);
+   e.add(ix,12,z*(c.now(c.plus)-c.now(c.minus))>0,c.now(c.plus)-c.now(c.minus),s,true);
+   e.add(ix,13,cross(b,b.k,b.d,(int)s.threshold[13],z),b.now(b.k)-b.now(b.d),s,finite(b.now(b.k))&&finite(b.now(b.d)));
+   e.add(ix,14,c.now(c.rvol)>=s.threshold[14],c.now(c.rvol),s,finite(c.now(c.rvol)));
+   e.add(ix,15,c.now(c.ar)>=s.threshold[15],c.now(c.ar),s,finite(c.now(c.ar)));
+   e.add(ix,16,z*(p-vwap)>0,finite(vwap)?100*(p/vwap-1):Double.NaN,s,finite(vwap));
+   double ch=b.prevExtreme((int)s.threshold[17],z>0);
+   e.add(ix,17,z*(b.last()-ch)>0,b.last()-ch,s,finite(ch));
+   e.add(ix,18,c.i>0&&c.now(c.bb)>c.bb[c.i-1]&&z*(c.last()-c.now(c.mid))>0&&z*(c.last()-c.b.get(c.i-1).c)>0,c.now(c.bb),s,finite(c.now(c.bb)));
+   e.add(ix,19,m.oi>=s.threshold[19]&&z*(c.last()-c.b.get(c.i-1).c)>0,m.oi,s,oiReady);
+   double high=b.prevExtreme(20,true),low=b.prevExtreme(20,false);e.support[ix]=low;e.resist[ix]=high;
+   double level=z>0?high:low;double touch=z*(level-b.last());boolean aPrep=tend&&atr3>0&&touch>=0&&touch<=s.nearAtr*atr3&&rise(b,b.hist,1,z)&&b.now(b.rvol)>=s.threshold[14];e.prep[ix][0]=aPrep;
+   Channel l=channel[ix];if(update&&aPrep&&b.b.get(b.i).t!=l.seedTime){l.level=level;l.seedTime=b.b.get(b.i).t;l.expires=now+10*MIN;}e.strategy[ix][0]=tend&&finite(l.level)&&now<=l.expires&&z*(p-l.level)>0;
+   Bar cb=c.b.get(c.i);boolean pull=tend&&rise(c,c.e20,3,z)&&z*(c.last()-c.now(c.e50))>0&&cb.l<=c.now(c.e20)+s.nearAtr*atr&&cb.h>=c.now(c.e20)-s.nearAtr*atr;
+   e.prep[ix][1]=pull;e.strategy[ix][1]=pull&&rise(b,b.hist,1,z)&&rise(a,a.hist,1,z)&&z*(p-a.now(a.e20))>0&&z*(p-a.prevExtreme(1,z>0))>0;
+   boolean cv=z*(c.now(c.e20)-c.now(c.e99))<=0&&atr>0&&Math.abs(c.now(c.e20)-c.now(c.e99))<=s.converge*atr;for(int j=0;j<3&&cv;j++)cv=Math.abs(c.e20[c.i-j]-c.e99[c.i-j])<Math.abs(c.e20[c.i-j-1]-c.e99[c.i-j-1]);
+   boolean recent=false;for(int j=b.i;j>=b.i-3&&j>=2;j--)if(z*b.hist[j]<=0&&b.atr[j]>0&&Math.abs(b.hist[j])/b.atr[j]<=.1&&z*(b.hist[j]-b.hist[j-1])>0&&z*(b.hist[j-1]-b.hist[j-2])>0)recent=true;
+   e.prep[ix][2]=cv&&recent;e.strategy[ix][2]=cv&&recent&&z*(b.now(b.rsi14)-50)>0&&cross(b,b.dif,b.dea,3,z)&&z*(p-a.prevExtreme(1,z>0))>0;
+   int[][] group={{0,1,2,3,9,16},{5,6,7,10,13,17},{14,19},{4,8,11,12},{15,18}};int[] weights={25,25,20,15,15};for(int k=0;k<group.length;k++){int good=0,on=0;for(int j:group[k]){if(e.value[ix][j]>=0)on++;if(e.value[ix][j]==1)good++;}if(on>0)e.weight[ix]+=weights[k]*good/(double)on;}
+  }return e;
+ }
+ public static int modelMask(Eval e,int d,Settings s){int mask=0;if(s.score)for(int i=0;i<6;i++)if(s.models[i]&&e.available[d]>=Q[i]&&e.score[d]>=Q[i])mask|=1<<i;for(int i=0;i<3;i++){if(s.models[i+6]&&e.strategy[d][i])mask|=1<<(i+6);if(s.models[i+9]&&e.strategy[d][i]&&e.available[d]>=12&&e.score[d]>=12)mask|=1<<(i+9);}return mask;}
+ public static String models(int mask){StringBuilder b=new StringBuilder();for(int i=0;i<12;i++)if((mask&(1<<i))!=0){if(b.length()>0)b.append("/");b.append(MODELS[i]);}return b.toString();}
+ public static final class Watch implements Serializable {
+  private static final long serialVersionUID=1; public long start,posted,expires,lastPrep;public boolean near,previous;public double price;public String stage="감시";public int score,mask;public long id;
+  public boolean active(){return start>0;}
+  public boolean prepared(long now,int minutes){return posted>0&&now-posted>=minutes*MIN;}
+  public void reset(String label){start=posted=expires=0;near=false;stage=label;}
+ }
+ public static boolean stale(long now,long event,int seconds){return event<=0||now<event||now-event>seconds*1000L;}
+ public static double target(double entry,int dir,int lev,double roe){return entry*(1+dir*roe/(100*lev));}
+ public static double pnl(double initial,double out,int dir,int lev,double margin,double fee,double slip){return dir*(out/initial-1)*margin*lev-margin*lev*(fee+slip)/100*(1+out/initial);}
+ public static final class Virtual implements Serializable{
+  private static final long serialVersionUID=1; public long id,signal,entryTime,exitTime,lastBar=-1;public String symbol,model,status="대기";public int dir,lev,hold;public double tp,sl,margin,fee,slip,entry,exit,net,mfe,mae,funding;public boolean fundingKnown=false;public double[] future=new double[5];public int futureMask;public long created; public boolean done(){return exitTime>0||"취소".equals(status);}
+  public Virtual(long id,String sym,String model,int dir,long signal,Settings s){this.id=id;symbol=sym;this.model=model;this.dir=dir;this.signal=signal;created=signal;lev=s.lev;tp=s.tp;sl=s.sl;hold=s.hold;margin=s.margin;fee=s.fee;slip=s.slip;}
+  public void open(Bar b,long now,boolean fresh){if(entryTime!=0||done())return;if(!fresh||b.t!=signal||now-b.t>90_000){if(now-signal>90_000){status="취소";}return;}entryTime=b.t;entry=b.o;status="추적";}
+  public void closeBar(Bar b,boolean contiguous){if(entryTime==0||b.t<entryTime||b.t<=lastBar)return;if(!contiguous||lastBar>=0&&b.t!=lastBar+MIN){if(!done())status="취소";return;}lastBar=b.t;double fav=100*dir*((dir>0?b.h:b.l)/entry-1)*lev,adv=100*dir*((dir>0?b.l:b.h)/entry-1)*lev;mfe=Math.max(mfe,fav);mae=Math.min(mae,adv);int[] hh={5,15,30,60,120};for(int i=0;i<5;i++)if(b.t+MIN>=entryTime+hh[i]*MIN&&(futureMask&(1<<i))==0){future[i]=100*dir*(b.c/entry-1);futureMask|=1<<i;}
+   if(done())return;double stop=target(entry,dir,lev,-sl),take=target(entry,dir,lev,tp);boolean hitS=dir>0?b.l<=stop:b.h>=stop,hitT=dir>0?b.h>=take:b.l<=take;if(hitS){exit=dir>0?Math.min(stop,b.o):Math.max(stop,b.o);status="SL";}else if(hitT){exit=take;status="TP";}else if(b.t+MIN>=entryTime+hold*MIN){exit=b.c;status="시간만료";}else return;exitTime=b.t+MIN;net=pnl(entry,exit,dir,lev,margin,fee,slip)+funding;
+  }
+ }
+}

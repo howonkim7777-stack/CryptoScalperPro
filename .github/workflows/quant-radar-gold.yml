@@ -1,0 +1,64 @@
+name: "QUANT RADAR GOLD V1.0"
+on:
+  push:
+    branches: [quant-radar-gold-v10]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  radar-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check isolated paths and run core tests
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          paths=subprocess.check_output(['git','diff','--name-only','9e7d52d4517122bafda4c4521fd34ccb5af1910c','HEAD'],text=True).splitlines()
+          assert paths and all(p.startswith('radar/') or p=='.github/workflows/quant-radar-gold.yml' for p in paths),paths
+          print('PASS existing source unchanged')
+          PY
+          mkdir -p "$RUNNER_TEMP/radar-test"
+          javac -d "$RUNNER_TEMP/radar-test" radar/app/src/main/java/com/quantradar/gold/RadarCore.java radar/tests/RadarCoreTest.java
+          java -cp "$RUNNER_TEMP/radar-test" com.quantradar.gold.RadarCoreTest
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - name: Assemble standalone APK
+        run: gradle -p radar --no-daemon --stacktrace :app:assembleDebug
+      - name: Sign with persistent repository keystore
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          test -n "$SIGNING_KEYSTORE_B64" && test -n "$SIGNING_KEY_ALIAS" && test -n "$SIGNING_STORE_PASSWORD" && test -n "$SIGNING_KEY_PASSWORD"
+          umask 077
+          key="$RUNNER_TEMP/radar.jks"
+          printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode > "$key"
+          mkdir -p deliver
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out deliver/QUANT_RADAR_GOLD_V1.0_100.apk radar/app/build/outputs/apk/debug/app-debug.apk
+          rm -f "$key"
+      - name: Verify package and signature
+        run: |
+          apk=deliver/QUANT_RADAR_GOLD_V1.0_100.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/radar-signature.txt"
+          grep -qi '2487f30ab1e34da24b877e6c963cc5932eb00592f397011f9853ff59b3d14dfa' "$RUNNER_TEMP/radar-signature.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.quantradar.gold' versionCode='100'"
+          unzip -t "$apk" >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QUANT_RADAR_GOLD_V1.0_100
+          path: deliver/QUANT_RADAR_GOLD_V1.0_100.apk
+          if-no-files-found: error
