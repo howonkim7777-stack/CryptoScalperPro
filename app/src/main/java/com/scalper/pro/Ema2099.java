@@ -10,15 +10,19 @@ final class Ema2099 {
  }
  static final class Config {
   final String mode; final int lev,window; final double slope,weak,approach,depth,adx,tp,sl;
-  final boolean slopeOn,adxOn;
+  final boolean slopeOn,adxOn,weakOn,approachOn,strictRecovery,coreOnly,riskA;
   Config(String m,int v,double s,double weak,double approach,double d,int w,double a,double t,double l,boolean so,boolean ao){
+   this(m,v,s,weak,approach,d,w,a,t,l,so,ao,true,true,false,false,false);
+  }
+  Config(String m,int v,double s,double weak,double approach,double d,int w,double a,double t,double l,boolean so,boolean ao,boolean wo,boolean apo,boolean strict,boolean core,boolean ra){
+   weakOn=wo;approachOn=apo;strictRecovery=strict;coreOnly=core;riskA=ra;
    mode=m;lev=v;slope=s;this.weak=weak;this.approach=approach;depth=d;window=w;adx=a;tp=t;sl=l;slopeOn=so;adxOn=ao;
   }
-  static Config preset(String m){return "B".equals(m)?new Config("B",2,.15,.05,.25,1.5,120,20,.06,.025,true,true):"C".equals(m)?new Config("C",2,.15,.05,.25,1.25,240,25,.05,.03,true,true):new Config("A",2,.15,.05,.25,1.5,240,20,.06,.025,true,true);}
+  static Config preset(String m){return "R1".equals(m)?new Config("R1",2,.30,.05,.25,1.25,240,25,.05,.03,true,true,false,false,true,true,true):"B".equals(m)?new Config("B",2,.15,.05,.25,1.5,120,20,.06,.025,true,true):"C".equals(m)?new Config("C",2,.15,.05,.25,1.25,240,25,.05,.03,true,true):new Config("A",2,.15,.05,.25,1.5,240,20,.06,.025,true,true);}
  }
  static final class Result {
   int side;long cross,signal,bar5,bar15,expires;double ema20,ema99,slope,prevSlope,adx,atr,crossAtr,advance,depth,approachDistance=Double.NaN,crossSlope=Double.NaN,crossPrevSlope=Double.NaN,maxSlope=Double.NaN; long firstAdvance,firstDepth,firstApproach,firstSlope,firstAdx,firstRecovery,firstSignal; final List<double[]> slopeHistory=new ArrayList<>();
-  boolean advanceOk,depthOk,atrDepthOk,approachOk,slopeOk,adxOk,recovered,active,valid; int slopeType;
+  boolean advanceOk,depthOk,atrDepthOk,approachOk,slopeOk,adxOk,recovered,recoveryDirection,recoveryEma,active,valid; int slopeType;
   String reason="교차 대기";
   boolean ready(long now){return valid&&active&&signal>0&&now>=signal&&now<=expires&&now<bar5+2*M5&&now<bar15+2*M15;}
  }
@@ -82,11 +86,11 @@ final class Ema2099 {
     r.approachDistance=Double.isFinite(atr5[j])&&atr5[j]>0?Math.max(0,Math.max(b.l-e5[j],e5[j]-b.h))/atr5[j]:Double.NaN;
     approached|=Double.isFinite(r.approachDistance)&&r.approachDistance<=cfg.approach;
    }
-   r.depth=maxDepth;r.atrDepthOk=r.advanceOk&&r.depth>=cfg.depth;r.approachOk=r.advanceOk&&approached;r.depthOk=r.atrDepthOk||r.approachOk;
-   r.slopeType=slopeType(r.side,slope(e99,atr,ti),slope(e99,atr,ti-1),cfg.slope,cfg.weak);
+   r.depth=maxDepth;r.atrDepthOk=r.advanceOk&&r.depth>=cfg.depth;r.approachOk=r.advanceOk&&approached;r.depthOk=pullbackPass(cfg,r.atrDepthOk,r.approachOk);
+   r.slopeType=slopeType(r.side,slope(e99,atr,ti),slope(e99,atr,ti-1),cfg.slope,cfg.weak,cfg.weakOn);
    r.slopeOk=!cfg.slopeOn||r.slopeType>0;
    r.adxOk=!cfg.adxOn||adx[ti]>=cfg.adx;
-   r.recovered=r.side*(f[j]-f[j-1])>0;
+   r.recoveryDirection=r.side*(f[j]-f[j-1])>0;r.recoveryEma=r.side*(f[j]-e5[j])>0;r.recovered=recoveryPass(cfg,r.recoveryDirection,r.recoveryEma);
    if(r.atrDepthOk&&r.firstDepth==0)r.firstDepth=b.end;
    if(r.approachOk&&r.firstApproach==0)r.firstApproach=b.end;
    if(r.slopeType>0&&r.firstSlope==0)r.firstSlope=b.end;
@@ -98,16 +102,20 @@ final class Ema2099 {
    if(r.side*(hi-peak)>0){peak=hi;maxDepth=0;approached=false;}
   }
   // The numerical values and filter checks must describe the same latest 15m bar.
-  r.slopeType=slopeType(r.side,r.slope,r.prevSlope,cfg.slope,cfg.weak);
+  r.slopeType=slopeType(r.side,r.slope,r.prevSlope,cfg.slope,cfg.weak,cfg.weakOn);
   r.slopeOk=!cfg.slopeOn||r.slopeType>0;r.adxOk=!cfg.adxOn||r.adx>=cfg.adx;
   if(!r.slopeOk||!r.adxOk||!r.active||r.signal!=r.bar5+M5)r.signal=0;
   if(!r.active)r.reason="진입 유효시간 만료";
   else if(r.ready(now))r.reason="진입 조건 충족";
-  else {ArrayList<String> a=new ArrayList<>();if(!r.advanceOk)a.add("0.5 ATR 이동");if(!r.depthOk)a.add("ATR/EMA20 되돌림");if(!r.slopeOk)a.add("EMA99 기울기");if(!r.adxOk)a.add("ADX");if(!r.recovered)a.add("5분봉 방향 회복");r.reason=String.join(" · ",a);if(r.reason.isEmpty())r.reason="확정봉 대기";}
+  else {ArrayList<String> a=new ArrayList<>();if(!r.advanceOk)a.add("0.5 ATR 이동");if(!r.depthOk)a.add(cfg.approachOn?"ATR/EMA20 되돌림":"ATR 되돌림");if(!r.slopeOk)a.add("EMA99 기울기");if(!r.adxOk)a.add("ADX");if(!r.recovered)a.add(cfg.strictRecovery?"5분봉 방향·EMA20 회복":"5분봉 방향 회복");r.reason=String.join(" · ",a);if(r.reason.isEmpty())r.reason="확정봉 대기";}
   return r;
  }
  static double slope(double[] e,double[] atr,int i){return i>=4&&atr[i]>0?(e[i]-e[i-4])/atr[i]:Double.NaN;}
  static int slopeType(int side,double cur,double prev,double strong,double weak){if(side==0||!Double.isFinite(cur))return 0;return (side*cur>=strong?1:0)|(side*cur>=weak&&side*cur>side*prev?2:0);}
+ static boolean pullbackPass(Config c,boolean atr,boolean approach){return atr||(c.approachOn&&approach);}
+ static boolean recoveryPass(Config c,boolean direction,boolean ema){return direction&&(!c.strictRecovery||ema);}
+ static int slopeType(int side,double cur,double prev,double strong,double weak,boolean b){return slopeType(side,cur,prev,strong,weak)&(b?3:1);}
+ static boolean autoSymbol(Config c,String name){return !c.coreOnly||Arrays.asList("BTCUSDT","ETHUSDT","XRPUSDT","SOLUSDT","BNBUSDT","TRXUSDT").contains(name);}
  static double provisional(double base,double close,int n){return base+(close-base)*2.0/(n+1);}
  static boolean opposite(int side,double old,double cur){return Double.isFinite(old)&&Double.isFinite(cur)&&side*old>=0&&side*cur<0;}
  static double roe(int side,double entry,double mark,int lev){return side*(mark-entry)/entry*lev;}

@@ -6,7 +6,7 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <queries><package android:name="com.binance.dev"/></queries>
- <application android:label="SCALPER PRO BLUE" android:icon="@mipmap/ic_sp" android:roundIcon="@mipmap/ic_sp_round" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false" android:allowBackup="false">
+ <application android:label="SCALPER PRO BLUE" android:icon="@drawable/ic_sp128_launcher" android:roundIcon="@drawable/ic_sp128_launcher" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false" android:allowBackup="false">
  <receiver android:name=".BootReceiver" android:enabled="true" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter></receiver>
  <receiver android:name=".Watchdog125" android:exported="false"/>
  <service android:name=".AnalysisService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User initiated continuous paper trading analysis and simulated open position monitoring; no real orders"/></service>

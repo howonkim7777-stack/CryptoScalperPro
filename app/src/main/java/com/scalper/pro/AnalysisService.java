@@ -19,7 +19,7 @@ public class AnalysisService extends Service {
  @Override public void onCreate(){super.onCreate();
  startForeground(721,TradeAlerts125.ongoing(this));
  Watchdog125.started(this);
-  try{Strategy123.migrate(getSharedPreferences(PREF,0));Strategy123.markStartIfOff(getSharedPreferences(PREF,0));}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}
+  try{Strategy123.migrate(this,getSharedPreferences(PREF,0));Strategy123.markStartIfOff(getSharedPreferences(PREF,0));}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}
  watchdog.scheduleWithFixedDelay(()->{Watchdog125.check(this);TradeAlerts125.drain(this);},0,2,TimeUnit.SECONDS);
  timer.scheduleWithFixedDelay(()->{if(!busy){busy=true;try{tick();}catch(Exception e){getSharedPreferences(PREF,0).edit().putString("serviceError",e.toString()).apply();}finally{busy=false;}}},0,15,TimeUnit.SECONDS);
  }
@@ -60,7 +60,7 @@ public class AnalysisService extends Service {
  double equity(JSONObject s,JSONArray positions){double eq=s.optDouble("cash",100);for(int i=0;i<positions.length();i++){JSONObject p=positions.optJSONObject(i);if(p!=null)eq+=p.optDouble("unrealized",0);}return eq;}
  void tick()throws Exception{
  android.content.SharedPreferences pref=getSharedPreferences(PREF,0);
- Strategy123.migrate(pref);
+ Strategy123.migrate(this,pref);
  JSONObject s=new JSONObject(pref.getString("state","{}"));
  long generation=s.optLong("sessionGeneration123"),revision=s.optLong("strategyRevision123");
  Ema2099.Config cfg=Strategy123.config(s);
@@ -102,7 +102,7 @@ public class AnalysisService extends Service {
  double act=ex.optDouble("trailingActivation",.04),give=ex.optDouble("trailingRoe",.02);
  double roe=Ema2099.roe(isLong?1:-1,entry,mark,entryLev),peak=Math.max(p.optDouble("peakRoe",0),roe);
  boolean armed=p.optBoolean("trailArmed",false)||(trailing&&peak>=act);
- p.put("peakRoe",peak);p.put("trailArmed",armed);p.put("high",Math.max(p.optDouble("high",entry),mark));p.put("low",Math.min(p.optDouble("low",entry),mark));p.put("lastMarkTime",System.currentTimeMillis());p.put("lastMark123",mark);
+ observe128(p,System.currentTimeMillis(),roe);p.put("peakRoe",peak);p.put("trailArmed",armed);p.put("high",Math.max(p.optDouble("high",entry),mark));p.put("low",Math.min(p.optDouble("low",entry),mark));p.put("lastMarkTime",System.currentTimeMillis());p.put("lastMark123",mark);
  String reason=p.optString("pendingExit123",null);double target=p.optDouble("pendingTarget123",mark);
  if(reason==null&&roe<=-stopRoe&&(!fixedSl||stopRoe<=fixedSlRoe)){reason="비상손절";target=entry*(1-dir*stopRoe/entryLev);}
  else if(reason==null&&fixedSl&&roe<=-fixedSlRoe){reason="고정 ROE 손절";target=entry*(1-dir*fixedSlRoe/entryLev);}
@@ -189,6 +189,7 @@ public class AnalysisService extends Service {
  cash+=net;closed++;if(net>0){wins++;grossWins+=net;}else grossLosses+=-net;
  if(reason.contains("손절")){int count=pref.getInt("loss_"+name+"_"+p.optString("s"),0)+1;long delay=Math.max(3600000L,count==1?300000L:count==2?900000L:1800000L);pref.edit().putInt("loss_"+name+"_"+p.optString("s"),count).putLong("ban_"+name+"_"+p.optString("s"),now+delay).commit();lossStreak++;if(lossStreak>=4){cooldown=now+900000;lossStreak=0;}}else{lossStreak=0;pref.edit().putInt("loss_"+name+"_"+p.optString("s"),0).commit();}
  JSONObject t=new JSONObject();t.put("n",name);t.put("s",p.optString("s"));t.put("r",reason);t.put("p",net);t.put("roe",net/margin);t.put("e",entry);t.put("x",exit);t.put("time",markTime);t.put("entryTime",p.optLong("entryTime"));t.put("origin",p.optString("origin","AUTO"));t.put("target",target);t.put("strategy123",p.optString("strategy123","LEGACY"));t.put("entryDelay123",p.optLong("entryDelay123",-1));t.put("grossRoe123",Ema2099.roe(isLong?1:-1,entry,exit,entryLev));t.put("fee123",fee);t.put("funding123",funding);t.put("fundingComplete123",p.optBoolean("fundingComplete123",false));t.put("exit123",ex);t.put("slippage",exactClose?0:.02);t.put("exitSignalBar124",closeBar).put("outageStart124",p.optLong("outageStart124")).put("recovery124",p.optLong("recovery124")).put("gapHitBar124",p.optLong("gapHitBar124")).put("exitDelay124",closeBar>0?Math.max(0,markTime-closeBar):0).put("exitPriceDiff124",target>0?exit-target:0);t.put("entryIndicators",p.optJSONObject("entryIndicators"));t.put("exitMarkTime",p.optLong("lastMarkTime",0));t.put("entrySignal124",p.optLong("entrySignal124")).put("entryReceive124",p.optLong("entryReceive124")).put("entryDecision124",p.optLong("entryDecision124")).put("riskMode124",p.optString("riskMode124"));
+ for(String key:new String[]{"entrySettings128","mfeRoe128","maeRoe128","excursionStart128","excursionSamples128"})if(p.has(key))t.put(key,p.get(key));if(target>0)t.put("targetPnlDiff128",(exit-target)*qty*dir);
  try{alerts125.add(TradeAlerts125.event(t,false,generation));}catch(Exception ignored){}
  JSONArray next=new JSONArray();next.put(t);for(int j=0;j<trades.length();j++)next.put(trades.get(j));trades=next;
  }
@@ -230,14 +231,14 @@ public class AnalysisService extends Service {
  if(c.optBoolean("valid123"))pref.edit().putLong("watchScan125",checked).apply();
  pref.edit().putLong("watchProgress125",checked).apply();
  boolean marketOk=Strategy123.ready(c,checked);snapshot.put(c);analyzed++;analyzed124.put(name,checked);recordCross(s,c,checked,pref);
- if(!marketOk){blockCross(s,c,c.optString("why"));continue;}if(Strategy123.manual(s))continue;
+ if(!marketOk){blockCross(s,c,c.optString("why"));continue;}if(Strategy123.manual(s))continue;if(!Ema2099.autoSymbol(cfg,name)){blockCross(s,c,"자동 관찰 전용");continue;}
  if(Upgrade122.marksFresh(ps,System.currentTimeMillis())&&equity(s,ps)<=s.optDouble("dayStartEquity",100)*.9)s.put("blockedUntil",day+86400000L);
  String block=pref.getBoolean("lock_"+name,false)?"종목 LOCK":!Upgrade122.entryAllowed(pref)?"자동진입 중지":now<cooldown?"연속손절 휴식":now<s.optLong("blockedUntil",0)?"일간 손실 제한":ps.length()>=s.optInt("maxPositions",4)?"최대 종목 수":"";
  if(!block.isEmpty()){blockCross(s,c,block);continue;}
  boolean duplicate=false;double used=0;for(int j=0;j<ps.length();j++){JSONObject p=ps.getJSONObject(j);used+=p.optDouble("m");if(name.equals(p.optString("n")))duplicate=true;}
  if(duplicate||now<pref.getLong("ban_"+name+"_"+side,0)||cross<=s.optLong("consumed123_"+name,-1)){blockCross(s,c,duplicate?"동일 종목 보유":now<pref.getLong("ban_"+name+"_"+side,0)?"손절 후 재진입 제한":"동일 교차 중복");continue;}
- double eq=equity(s,ps),margin=Upgrade122.directionalMargin(pref,ps,side,eq,Math.min(eq*s.optDouble("perMargin",.2),Math.max(0,Math.min(cash-used,eq*s.optDouble("totalMargin",.8)-used))));
- block=Upgrade122.risk(pref,ps,side,eq,margin);
+ double eq=equity(s,ps),margin=Math.min(eq*s.optDouble("perMargin",.2),Math.max(0,Math.min(cash-used,eq*s.optDouble("totalMargin",.8)-used)));if(!cfg.riskA)margin=Upgrade122.directionalMargin(pref,ps,side,eq,margin);
+ block=cfg.riskA?"":Upgrade122.risk(pref,ps,side,eq,margin);
  if(!block.isEmpty()||margin<1||cash<=0||!Upgrade122.marksFresh(ps,System.currentTimeMillis())){blockCross(s,c,!block.isEmpty()?block:margin<1||cash<=0?"증거금 부족":"보유 시세 최신성");continue;}
  if(!Strategy123.ready(c,System.currentTimeMillis())||!entryCurrent(pref,revision,generation,false))continue;eligible++;
  double mark=ticker(name);
@@ -277,7 +278,7 @@ public class AnalysisService extends Service {
   return new ArrayList<>(names.subList(0,Math.min(3,names.size())));
  }
  static JSONObject crossLog(JSONObject s,JSONObject c)throws JSONException{
-  if(!c.optBoolean("valid123")||c.optLong("cross123")<=0)return null;
+  if(!c.optBoolean("valid123")||c.optLong("cross123")<=0||c.optLong("cross123")<s.optLong("testStart128",0))return null;
   JSONObject map=s.optJSONObject("crossLog124");if(map==null){map=new JSONObject();s.put("crossLog124",map);}
   String id=c.optString("name")+"_"+c.optString("signal")+"_"+c.optLong("cross123");if(c.optLong("cross123")<s.optLong("strategyStart123")&&!c.optBoolean("active123")&&!map.has(id))return null;
   JSONObject log=map.optJSONObject(id);if(log==null){log=new JSONObject().put("id",id).put("cross",c.optLong("cross123")).put("name",c.optString("name")).put("side",c.optString("signal")).put("firstSeen",c.optLong("updated")).put("reasons",new JSONObject());map.put(id,log);}return log;
@@ -299,12 +300,12 @@ public class AnalysisService extends Service {
   int analyzed=0,active=0,prep=0,qualified=0,longs=0,shorts=0;
   for(int i=0;i<snapshot.length();i++){JSONObject c=snapshot.optJSONObject(i);if(c==null||!c.optBoolean("valid123")||now-c.optLong("updated")>=120000)continue;analyzed++;
    if(!c.optBoolean("active123")||now>c.optLong("expires123")||c.optLong("cross123")<=s.optLong("consumed123_"+c.optString("name"),-1))continue;
-   active++;if(c.optBoolean("advanceOk123")){prep++;if("LONG".equals(c.optString("signal")))longs++;else shorts++;}if(Strategy123.ready(c,now))qualified++;
+   active++;if(c.optBoolean("advanceOk123")){prep++;if("LONG".equals(c.optString("signal")))longs++;else shorts++;}if(Strategy123.ready(c,now)&&c.optBoolean("autoScope128",true))qualified++;
   }
-  int cross=0,ready=0,finals=0,expired=0,missed=0;JSONObject counts=new JSONObject();
-  JSONObject logs=s.optJSONObject("crossLog124");if(logs!=null){Iterator<String> ids=logs.keys();while(ids.hasNext()){JSONObject l=logs.optJSONObject(ids.next());if(l==null)continue;cross++;if(l.has("prepared"))ready++;if(l.has("qualified"))finals++;if(l.has("expired"))expired++;if(l.has("missedNetwork"))missed++;JSONObject r=l.optJSONObject("reasons");if(r!=null){Iterator<String> keys=r.keys();while(keys.hasNext()){String k=keys.next();counts.put(k,counts.optInt(k)+1);}}}}
+  int cross=0,ready=0,finals=0,expired=0,missed=0,networkEntered=0,networkExpired=0,networkPending=0;JSONObject counts=new JSONObject();
+  JSONObject logs=s.optJSONObject("crossLog124");if(logs!=null){Iterator<String> ids=logs.keys();while(ids.hasNext()){JSONObject l=logs.optJSONObject(ids.next());if(l==null)continue;cross++;if(l.has("prepared"))ready++;if(l.has("qualified"))finals++;if(l.has("expired"))expired++;if(l.has("missedNetwork")){missed++;if(l.has("entered"))networkEntered++;else if(l.has("expired"))networkExpired++;else networkPending++;}JSONObject r=l.optJSONObject("reasons");if(r!=null){Iterator<String> keys=r.keys();while(keys.hasNext()){String k=keys.next();counts.put(k,counts.optInt(k)+1);}}}}
   int auto=0,manual=0;long day=s.optLong("dayStart");for(String k:new String[]{"positions","trades"}){JSONArray a=s.optJSONArray(k);if(a!=null)for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x!=null&&x.optLong("entryTime")>=day){if("MANUAL".equals(x.optString("origin")))manual++;else auto++;}}}
-  s.put("diagAnalyzed",analyzed).put("diagTrend",active).put("diagRsi",prep).put("diagEligible",qualified).put("diagLong124",longs).put("diagShort124",shorts).put("diagEntered",auto+manual).put("stats124",new JSONObject().put("newCross",cross).put("prepared",ready).put("qualified",finals).put("expired",expired).put("missedNetwork",missed).put("autoToday",auto).put("manualToday",manual).put("blocked",counts));
+  s.put("diagAnalyzed",analyzed).put("diagTrend",active).put("diagRsi",prep).put("diagEligible",qualified).put("diagLong124",longs).put("diagShort124",shorts).put("diagEntered",auto+manual).put("stats124",new JSONObject().put("newCross",cross).put("prepared",ready).put("qualified",finals).put("expired",expired).put("missedNetwork",missed).put("networkLaterEntered128",networkEntered).put("networkExpired128",networkExpired).put("networkPending128",networkPending).put("autoToday",auto).put("manualToday",manual).put("blocked",counts));
  }
  List<Ema2099.Bar> riskBars(String name,JSONObject p,long now)throws Exception{
   long cursor=p.optLong("riskBar123",p.optLong("entryTime")/60000*60000-60000);
@@ -320,10 +321,15 @@ public class AnalysisService extends Service {
   if(x.size()<99)return new double[]{Double.NaN,Double.NaN};double[] a=new double[x.size()+1];for(int i=0;i<x.size();i++)a[i]=x.get(i);a[a.length-1]=minute.c;int n=a.length-1;
   return new double[]{Ema2099.ema(a,20)[n]-Ema2099.ema(a,50)[n],Ema2099.ema(a,12)[n]-Ema2099.ema(a,26)[n]};
  }
+ static void observe128(JSONObject p,long now,double roe)throws JSONException{
+  if(!Double.isFinite(roe))return;
+  if(!p.has("excursionStart128"))p.put("excursionStart128",now);
+  p.put("mfeRoe128",Math.max(roe,p.optDouble("mfeRoe128",roe))).put("maeRoe128",Math.min(roe,p.optDouble("maeRoe128",roe))).put("excursionSamples128",p.optLong("excursionSamples128")+1);
+ }
  JSONObject newPosition(JSONObject state,Ema2099.Config c,JSONObject info,String name,String side,double mark,double margin,String origin)throws JSONException{
   int dir="LONG".equals(side)?1:-1;double entry=mark*(1+dir*.0002),qty=margin*c.lev/entry;long now=System.currentTimeMillis();
   JSONObject p=new JSONObject();p.put("n",name).put("s",side).put("e",entry).put("q",qty).put("m",margin).put("entryTime",now).put("lastMarkTime",now).put("lastMark123",mark).put("origin",origin).put("entryLeverage",c.lev).put("entryIndicators",info).put("strategy123",c.mode).put("exit123",Strategy123.exits(state,false)).put("high",entry).put("low",entry).put("peakRoe",0).put("trailArmed",false);
-  p.put("entrySignal124",info.optLong("signal123")).put("entryReceive124",info.optLong("updated")).put("entryDecision124",now).put("riskMode124",getSharedPreferences(PREF,0).getString("v122_risk","B"));
+  p.put("entrySignal124",info.optLong("signal123")).put("entryReceive124",info.optLong("updated")).put("entryDecision124",now).put("riskMode124",c.riskA?"A":getSharedPreferences(PREF,0).getString("v122_risk","B")).put("entrySettings128",Strategy123.effective(state));observe128(p,now,Ema2099.roe(dir,entry,mark,c.lev));
   p.put("unrealized",(mark*(1-dir*.0002)-entry)*qty*dir-(entry+mark*(1-dir*.0002))*qty*.0005).put("stop",entry*(1-dir*c.sl/c.lev)).put("take",entry*(1+dir*c.tp/c.lev)).put("entryAtr15",info.optDouble("atr15",0)).put("entryDelay123","AUTO".equals(origin)&&info.optLong("cross123")>0?now-info.optLong("cross123"):-1).put("funding123",0).put("fundingComplete123",true).put("fundingTime123",now);
   if(state.optBoolean("atrEnabled",false)){double av=info.optDouble("atr15",0),mult=state.optDouble("atrMult",2);if(av>0)p.put("stop",entry-dir*mult*av).put("take",entry+dir*mult*2*av);}
   return p;
