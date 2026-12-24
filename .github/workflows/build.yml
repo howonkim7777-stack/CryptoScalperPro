@@ -30,7 +30,7 @@ jobs:
           python3 - <<'PYCODE'
           import subprocess
           p='app/src/main/java/com/scalper/pro/'
-          allowed={'MainActivity.java','Strategy123.java','Ema2099.java','AnalysisService.java'}
+          allowed={'MainActivity.java','Strategy123.java','Ema2099.java','AnalysisService.java','RestoreActivity.java'}
           changed=subprocess.check_output(['git','diff','--name-only','FETCH_HEAD','HEAD','--',p],text=True).splitlines()
           assert all(x.rsplit('/',1)[-1] in allowed for x in changed),changed
           print('PASS only intended R1 engine, migration and UI files changed; unchanged network and alert classes')
