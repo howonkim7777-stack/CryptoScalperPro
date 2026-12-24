@@ -1,7 +1,7 @@
-name: "CrossLab #104 Purple Paper"
+name: "CrossLab #105 Purple Paper"
 on:
   push:
-    branches: [crosslab-swing-v10-104-quiet-alerts]
+    branches: [crosslab-swing-v10-105-common-upgrade]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,11 +21,11 @@ jobs:
       - name: Prove strategy and persisted account files unchanged; test silent policy
         shell: bash
         run: |
-          git fetch --depth=1 origin 29e9a5486fc3d1bf53267ae582d73c26e7502d7b
+          git fetch --depth=1 origin 9e7d52d4517122bafda4c4521fd34ccb5af1910c
           python3 - <<'PYCODE'
           import subprocess
           p='app/src/main/java/com/crosslab/swingauto/'
-          allowed={'MainActivity.java','Alerts.java','.java','QuietAlertPolicy.java','QuietHealth.java','QuietAlertPanel.java'}
+          allowed={'MainActivity.java','QuantSettingsUi.java'}
           changed=subprocess.check_output(['git','diff','--name-only','FETCH_HEAD','HEAD','--',p],text=True).splitlines()
           assert all(x.rsplit('/',1)[-1] in allowed for x in changed),changed
           print('PASS all strategy, engine, connection and account serialization code unchanged')
@@ -89,7 +89,7 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/signature.txt"
           grep -qi '2487f30ab1e34da24b877e6c963cc5932eb00592f397011f9853ff59b3d14dfa' "$RUNNER_TEMP/signature.txt"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.crosslab.swingauto.paper' versionCode='104'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.crosslab.swingauto.paper' versionCode='105'"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | tee "$RUNNER_TEMP/manifest.txt"
           grep -q 'android:roundIcon' "$RUNNER_TEMP/manifest.txt"
           python3 - <<'PY'
@@ -106,12 +106,12 @@ jobs:
             print("PASS CL icon, 7 custom WAVs, 13 independent channel IDs, package and durable signature")
           PY
           mkdir -p deliver
-          cp "$apk" deliver/CrossLab_Swing_Auto_V1.0_104_Purple.apk
+          cp "$apk" deliver/CrossLab_Swing_Auto_V1.0_105_Purple.apk
       - uses: actions/upload-artifact@v4
         id: upload
         with:
-          name: CrossLab_104_PURPLE_SIGNED_APK
-          path: deliver/CrossLab_Swing_Auto_V1.0_104_Purple.apk
+          name: CrossLab_105_PURPLE_SIGNED_APK
+          path: deliver/CrossLab_Swing_Auto_V1.0_105_Purple.apk
           if-no-files-found: error
       - name: Verify downloadable artifact
         env:
@@ -122,5 +122,5 @@ jobs:
           archive="$RUNNER_TEMP/crosslab-artifact.zip"
           curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 3 --max-time 30 --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" --output "$archive" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip"
           printf '%s  %s\n' "$ARTIFACT_DIGEST" "$archive" | sha256sum --check
-          unzip -p "$archive" CrossLab_Swing_Auto_V1.0_104_Purple.apk > "$RUNNER_TEMP/download.apk"
-          cmp deliver/CrossLab_Swing_Auto_V1.0_104_Purple.apk "$RUNNER_TEMP/download.apk"
+          unzip -p "$archive" CrossLab_Swing_Auto_V1.0_105_Purple.apk > "$RUNNER_TEMP/download.apk"
+          cmp deliver/CrossLab_Swing_Auto_V1.0_105_Purple.apk "$RUNNER_TEMP/download.apk"
