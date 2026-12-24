@@ -4,7 +4,7 @@ name: Build Swing Blue V0.9 APK
 on:
   workflow_dispatch:
   push:
-    branches: [swing-blue-v09-138-quiet-alerts]
+    branches: [swing-blue-v09-139-common-upgrade]
     paths:
       - 'app/**'
       - 'build.gradle'
@@ -26,11 +26,11 @@ jobs:
       - name: Prove strategy and persisted account files unchanged; test silent policy
         shell: bash
         run: |
-          git fetch --depth=1 origin 2937fd0b199876635de9507aaa92ff63c558e16d
+          git fetch --depth=1 origin 979964207f99053903f8b3eca483247e4ad36e88
           python3 - <<'PYCODE'
           import subprocess
           p='app/src/main/java/com/scalper/pro/'
-          allowed={'MainActivity.java','SwingAlerts.java','SwingWatchdog.java','QuietAlertPolicy.java','QuietHealth.java','QuietAlertPanel.java'}
+          allowed={'MainActivity.java','QuantSettingsUi.java'}
           changed=subprocess.check_output(['git','diff','--name-only','FETCH_HEAD','HEAD','--',p],text=True).splitlines()
           assert all(x.rsplit('/',1)[-1] in allowed for x in changed),changed
           print('PASS all strategy, engine, connection and account serialization code unchanged')
@@ -102,7 +102,7 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/package.txt"
           head -1 "$RUNNER_TEMP/package.txt"
-          grep -q "name='com.swingblue.paper' versionCode='15' versionName='0.9'" "$RUNNER_TEMP/package.txt"
+          grep -q "name='com.swingblue.paper' versionCode='16' versionName='0.9'" "$RUNNER_TEMP/package.txt"
 
       - name: Verify SB launcher and sound payload
         run: |
@@ -119,7 +119,7 @@ jobs:
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: Swing_Blue_V0.9_138_SIGNED_APK
+          name: Swing_Blue_V0.9_139_SIGNED_APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 

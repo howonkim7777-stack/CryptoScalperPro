@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.scalper.pro'
     compileSdk 35
-    defaultConfig { applicationId 'com.swingblue.paper'; minSdk 26; targetSdk 35; versionCode 15; versionName '0.9'; buildConfigField 'String', 'BUILD_NUMBER', '"' + (System.getenv('GITHUB_RUN_NUMBER') ?: 'local') + '"' }
+    defaultConfig { applicationId 'com.swingblue.paper'; minSdk 26; targetSdk 35; versionCode 16; versionName '0.9'; buildConfigField 'String', 'BUILD_NUMBER', '"' + (System.getenv('GITHUB_RUN_NUMBER') ?: 'local') + '"' }
     buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
