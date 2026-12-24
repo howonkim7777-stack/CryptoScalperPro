@@ -86,7 +86,7 @@ final class Strategy123 {
   boolean reset=!p.getBoolean("sp128ResetDone",false);
   if(reset){
    JSONObject backup=new JSONObject().put("state",new JSONObject(s.toString()));JSONObject diag=new JSONObject();
-   for(Map.Entry<String,?> e:p.getAll().entrySet())if(!"state".equals(e.getKey())&&(e.getKey().startsWith("v122_")||e.getKey().startsWith("v124_")||e.getKey().startsWith("lock_")||e.getKey().startsWith("ban_")||e.getKey().startsWith("loss_")))diag.put(e.getKey(),e.getValue());
+   for(Map.Entry<String,?> e:p.getAll().entrySet())if(!"state".equals(e.getKey())&&(e.getKey().startsWith("v122_")||e.getKey().startsWith("v124_")||e.getKey().startsWith("lock_")||e.getKey().startsWith("ban_")||e.getKey().startsWith("loss_")||e.getKey().startsWith("engine")||e.getKey().startsWith("watch")||e.getKey().equals("serviceHeartbeat")))diag.put(e.getKey(),e.getValue());
    backup.put("diagnostics",diag).put("version","#127").put("backupTime",System.currentTimeMillis());
    File file=new File(ctx.getFilesDir(),"ScalperBefore128_"+System.currentTimeMillis()+".json");
    try(FileOutputStream f=new FileOutputStream(file)){f.write(backup.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));f.getFD().sync();}
@@ -94,7 +94,7 @@ final class Strategy123 {
   }
   migrate128State(s,System.currentTimeMillis(),reset);
   SharedPreferences.Editor ed=p.edit().putString("state",s.toString()).putBoolean("sp128ResetDone",true);
-  if(reset)for(String k:p.getAll().keySet())if(k.startsWith("ban_")||k.startsWith("loss_")||k.startsWith("lastSignal_")||k.startsWith("v122_block_")||k.startsWith("v122_seen_")||k.startsWith("engineNet")||k.equals("engineLastOk")||k.equals("engineSessionStart")||k.equals("serviceHeartbeat")||k.equals("serviceError")||k.equals("networkSafetyPause")||k.startsWith("v122_outage")||k.equals("v122_active")||k.equals("v122_lastTick")||k.equals("v122_lastOutage")||k.startsWith("manual")||k.equals("v122_close")||k.startsWith("readonlyMarket"))ed.remove(k);
+  if(reset)for(String k:p.getAll().keySet())if(k.startsWith("ban_")||k.startsWith("loss_")||k.startsWith("lastSignal_")||k.startsWith("v122_block_")||k.startsWith("v122_seen_")||k.startsWith("engineNet")||k.equals("engineLastOk")||k.equals("engineSessionStart")||k.equals("serviceHeartbeat")||k.equals("serviceError")||k.equals("networkSafetyPause")||k.startsWith("v122_outage")||k.equals("v122_active")||k.equals("v122_lastTick")||k.equals("v122_lastOutage")||k.equals("v124_lastRecovery")||k.equals("v124_outageCount")||k.equals("v124_reconnectCount")||k.equals("engineActiveMillis")||k.equals("engineOutageTotalMillis")||k.equals("engineRetry")||k.startsWith("watch")||k.startsWith("manual")||k.equals("v122_close")||k.startsWith("readonlyMarket"))ed.remove(k);
   if(!ed.commit())throw new IOException("R1 이전 저장 실패");
  }
  static JSONObject effective(JSONObject s)throws JSONException{

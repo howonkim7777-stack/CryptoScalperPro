@@ -39,11 +39,11 @@ final class R1SelfTest {
   Strategy123.selectState(s,"ORIGINAL128");check(s.optDouble("fixedTpRoe")==.072&&s.optDouble("depth123")==.75,"restore original");
   Strategy123.migrate128State(original,now,false);check(original.optDouble("cash")==87.90&&original.optJSONArray("trades").length()==1&&original.optJSONArray("positions").length()==1&&original.optLong("blockedUntil")==1234,"restored historical state not reset again");
   File dir=java.nio.file.Files.createTempDirectory("r1-backup").toFile();Pref pref=new Pref();pref.m.put("state",new JSONObject().put("schema123",1).put("schema124",1).put("strategy123","CUSTOM").put("cash",87.9).put("closed",1).put("trades",new JSONArray().put(new JSONObject().put("p",-12.1))).put("positions",new JSONArray()).toString());
-  JSONObject prior=new JSONObject(pref.getString("state","{}"));Context bad=new Context(){public File getFilesDir(){return new File(dir,"nonexistent/subdir");}};
+  pref.m.put("v124_outageCount",8L);pref.m.put("v124_reconnectCount",6L);pref.m.put("v122_bypass",true);JSONObject prior=new JSONObject(pref.getString("state","{}"));Context bad=new Context(){public File getFilesDir(){return new File(dir,"nonexistent/subdir");}};
   boolean failed=false;try{Strategy123.migrate(bad,pref);}catch(IOException ex){failed=true;}check(failed&&prior.similar(new JSONObject(pref.getString("state","{}")))&&!pref.getBoolean("sp128ResetDone",false),"backup failure leaves data intact");
   Context good=new Context(){public File getFilesDir(){return dir;}};
   Strategy123.migrate(good,pref);JSONObject reset=new JSONObject(pref.getString("state","{}"));File backup=new File(dir,reset.getString("backup128"));check(backup.isFile()&&new JSONObject(java.nio.file.Files.readString(backup.toPath())).getJSONObject("state").similar(prior),"backup exact original state");
-  check(reset.optDouble("cash")==100&&pref.getBoolean("sp128ResetDone",false),"real migration writes marker");
+  check(reset.optDouble("cash")==100&&pref.getBoolean("sp128ResetDone",false),"real migration writes marker");check(!pref.m.containsKey("v124_outageCount")&&!pref.m.containsKey("v124_reconnectCount")&&Boolean.TRUE.equals(pref.m.get("v122_bypass")),"reset outage counters, preserve bypass");
   reset.put("cash",101);pref.m.put("state",reset.toString());Strategy123.migrate(good,pref);check(new JSONObject(pref.getString("state","{}")).optDouble("cash")==101&&dir.list().length==1,"no second reset");
   System.out.println("PASS R1 symmetric filters, 6 symbol scope, risk preset, idempotent reset, custom restore, preserve restored history");
  }
