@@ -1,0 +1,56 @@
+name: SP #126 Strategy Research - Public Candles
+on:
+  push:
+    branches: [sp126-strategy-research-20261224]
+    paths: ['research/sp126/**','.github/workflows/sp126-strategy-research.yml']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        group:
+          - {id: 1, coins: 'BTC ETH XRP SOL'}
+          - {id: 2, coins: 'BNB DOGE ADA LINK'}
+          - {id: 3, coins: 'AVAX LTC TRX XLM'}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: python -m pip install numpy==2.2.6 pandas==2.2.3
+      - name: Download public historic futures candles and run strategy screening
+        run: python research/sp126/backtest.py --coins ${{ matrix.group.coins }} --output results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sp126-research-${{ matrix.group.id }}
+          path: results/
+          retention-days: 14
+  merge:
+    needs: replay
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: python -m pip install numpy==2.2.6 pandas==2.2.3
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sp126-research-*
+          path: inputs
+      - run: python research/sp126/backtest.py --merge inputs --output merged
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sp126-screening-summary
+          path: |
+            merged/
+            inputs/**/*source.json
+            inputs/**/failures.json
+          retention-days: 14
