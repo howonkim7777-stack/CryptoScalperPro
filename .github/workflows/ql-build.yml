@@ -1,29 +1,97 @@
-name: QL pinned source preparation
+name: QUANT TRADING LAB #101
 on:
   push:
     branches: [quant-trading-lab-v10]
+    paths: ['ql/**','.github/workflows/ql-build.yml']
   workflow_dispatch:
+concurrency:
+  group: quant-trading-lab-v10
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  capture:
+  lab:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Capture exact module sources
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build pinned module source tree
+        run: bash ql/capture.sh && python3 ql/assemble.py inputs generated | tee source-parity.txt
+      - name: Integrated strategy and backup regression
+        run: bash ql/verify.sh inputs generated | tee regression.txt
+      - name: Build APK
+        run: gradle -p generated --no-daemon --stacktrace :app:assembleDebug
+      - name: Lint
+        run: gradle -p generated --no-daemon :app:lintDebug || { cat generated/app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt || true; exit 1; }
+      - name: Sign and verify QL
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          mkdir -p ql-input
-          for item in sp:532fda70fa28f5d2ce259ece778c723ba15ba7d8 sb:c23ca2e5b11af9bf4dccabb404fb0a1503ec2262 cl:98a66f882eb1349b049d3d16357dd55850a68567; do
-            name=${item%%:*}
-            sha=${item#*:}
-            git fetch --depth=1 origin "$sha"
-            mkdir -p "ql-input/$name"
-            git archive FETCH_HEAD | tar -x -C "ql-input/$name"
-            printf '%s\n' "$sha" > "ql-input/$name/PINNED_COMMIT"
-          done
+          mkdir -p deliver
+          bash ql/sign.sh generated/app/build/outputs/apk/debug/app-debug.apk deliver/QUANT_TRADING_LAB_V1.0_101.apk
+          grep -q "package: name='com.quantlab.tradinglab.paper' versionCode='101'" deliver/*.badging.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree deliver/*.apk AndroidManifest.xml > deliver/manifest.txt
+          cp source-parity.txt regression.txt deliver/
       - uses: actions/upload-artifact@v4
         with:
-          name: ql-pinned-input
-          path: ql-input
-          retention-days: 1
-          include-hidden-files: true
+          name: QUANT_TRADING_LAB_V1.0_101
+          path: deliver
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: QL-build-diagnostics
+          path: |
+            generated/app/build/reports/
+            source-parity.txt
+            regression.txt
+  export-helpers:
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [sp,sb]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Generate optional export-only helper
+        run: bash ql/capture.sh && python3 ql/export_helpers.py inputs helpers
+      - name: Build legacy package export-only APK
+        run: GITHUB_RUN_NUMBER=139 gradle -p helpers/${{ matrix.module }} --no-daemon :app:assembleDebug
+      - name: Sign and verify
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          mkdir -p deliver
+          bash ql/sign.sh helpers/${{ matrix.module }}/app/build/outputs/apk/debug/app-debug.apk deliver/QL_${{ matrix.module }}_EXPORT_ONLY.apk
+          case "${{ matrix.module }}" in
+            sp) grep -q "package: name='com.scalper.pro.blue.v085.restoresafe' versionCode='868'" deliver/*.badging.txt;;
+            sb) grep -q "package: name='com.swingblue.paper' versionCode='16'" deliver/*.badging.txt;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QL_${{ matrix.module }}_EXPORT_ONLY
+          path: deliver
