@@ -1,0 +1,29 @@
+name: QL pinned source preparation
+on:
+  push:
+    branches: [quant-trading-lab-v10]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture exact module sources
+        run: |
+          mkdir -p ql-input
+          for item in sp:532fda70fa28f5d2ce259ece778c723ba15ba7d8 sb:c23ca2e5b11af9bf4dccabb404fb0a1503ec2262 cl:98a66f882eb1349b049d3d16357dd55850a68567; do
+            name=${item%%:*}
+            sha=${item#*:}
+            git fetch --depth=1 origin "$sha"
+            mkdir -p "ql-input/$name"
+            git archive FETCH_HEAD | tar -x -C "ql-input/$name"
+            printf '%s\n' "$sha" > "ql-input/$name/PINNED_COMMIT"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ql-pinned-input
+          path: ql-input
+          retention-days: 1
+          include-hidden-files: true
