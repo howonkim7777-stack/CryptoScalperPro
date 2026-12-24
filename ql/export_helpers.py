@@ -26,3 +26,14 @@ for mod,names in [('sp',['v071','alerts125','quant_ui_common']),('sb',['swing_bl
     gradle=dest/'app/build.gradle'
     text=gradle.read_text();text=text.replace("versionName '0.85.128'","versionName '0.85.128-QL-export'").replace("versionName '0.9'","versionName '0.9-QL-export'")
     gradle.write_text(text)
+
+# Optional CL exporter retains serialized engine and in-app alert/UI preference groups.
+mod='cl';dest=out/mod
+if dest.exists():shutil.rmtree(dest)
+shutil.copytree(src/mod,dest)
+java=dest/'app/src/main/java/com/crosslab/swingauto'
+shutil.copy2(Path(__file__).parent/'overlay/java/com/crosslab/swingauto/ClTransfer.java',java/'ClTransfer.java')
+f=java/'MainActivity.java';s=f.read_text()
+s=s.replace('action(c,"전체 계좌·설정 백업",','action(c,"QL 전체 이관 백업",()->{if(PaperService.active||e.settings.live)Toast.makeText(this,"엔진 완전 정지 후 이관",Toast.LENGTH_LONG).show();else fileIntent(976,true,"QL_CL_FULL_"+System.currentTimeMillis()+".qlclstate","application/octet-stream");});action(c,"전체 계좌·설정 백업",',1)
+s=s.replace('if(request==RC_BACKUP||request==RC_RESTORE||request==RC_IMPORT){','if(request==976){try(OutputStream out=getContentResolver().openOutputStream(u)){ClTransfer.write(this,e,out);}catch(Exception ex){Toast.makeText(this,"백업 실패: "+ex.getMessage(),Toast.LENGTH_LONG).show();}return;}\n  if(request==RC_BACKUP||request==RC_RESTORE||request==RC_IMPORT){',1)
+f.write_text(s)

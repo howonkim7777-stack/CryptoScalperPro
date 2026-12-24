@@ -27,7 +27,7 @@ jobs:
       - name: Build pinned module source tree
         run: bash ql/capture.sh && python3 ql/assemble.py inputs generated | tee source-parity.txt
       - name: Integrated strategy and backup regression
-        run: bash ql/verify.sh inputs generated | tee regression.txt
+        run: set -o pipefail; bash ql/verify.sh inputs generated | tee regression.txt
       - name: Build APK
         run: gradle -p generated --no-daemon --stacktrace :app:assembleDebug
       - name: Lint
@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [sp,sb]
+        module: [sp,sb,cl]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -90,6 +90,7 @@ jobs:
           case "${{ matrix.module }}" in
             sp) grep -q "package: name='com.scalper.pro.blue.v085.restoresafe' versionCode='868'" deliver/*.badging.txt;;
             sb) grep -q "package: name='com.swingblue.paper' versionCode='16'" deliver/*.badging.txt;;
+            cl) grep -q "package: name='com.crosslab.swingauto.paper' versionCode='105'" deliver/*.badging.txt;;
           esac
       - uses: actions/upload-artifact@v4
         with:

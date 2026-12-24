@@ -43,6 +43,10 @@ for mod,pkg,service,alert in [('sp','com.quantlab.sp','AnalysisService','TradeAl
             s=re.sub(r'\bstartForeground\([^;]+\);','com.quantlab.paper.LabRuntime.workerUp(this);',s)
             s=re.sub(r'\bstopForeground\([^;]+\);','',s)
             s=s.replace('super.onDestroy();','com.quantlab.paper.LabRuntime.workerDown(this);super.onDestroy();')
+            s=s.replace('return START_STICKY;','return START_NOT_STICKY;')
+            if mod=='cl':
+                s=s.replace('private void flush() {','private void flush() {\n  if(stop)return;')
+                s=s.replace('globalReady=all&&server>0;pulse();','if(stop)break;globalReady=all&&server>0;pulse();')
             # CL would otherwise create another persistent notification.
             s=s.replace('if(Alerts.permitted(this))getSystemService(NotificationManager.class).notify(Alerts.STATUS_ID,Alerts.status(this,e.status));','')
         if f.stem==alert:
@@ -71,11 +75,14 @@ for mod,pkg,service,alert in [('sp','com.quantlab.sp','AnalysisService','TradeAl
   return q.body;'''+s[end:]
         if f.stem=='MainActivity':
             if mod=='sp':
+                s=s.replace('load();createChannel();','load();if(getIntent().getBooleanExtra("ql_settings",false))page="설정";createChannel();')
                 s=s.replace('p.edit().putBoolean(Upgrade122.P+"bypass",on).apply();if(on)p.edit().putBoolean("networkSafetyPause",false).apply();','com.quantlab.paper.LabRuntime.setBypass(this,on);')
             if mod=='sb':
+                s=s.replace('loadUi131();createChannel();','loadUi131();if(getIntent().getBooleanExtra("ql_settings",false))page="설정";createChannel();')
                 s=s.replace('p.edit().putBoolean(Upgrade122.P+"bypass",on).apply();if(on)p.edit().putBoolean("networkSafetyPause",false).apply();','com.quantlab.paper.LabRuntime.setBypass(this,on);')
                 s=s.replace('x->pref.edit().putBoolean("v122_bypass",x).apply()','x->com.quantlab.paper.LabRuntime.setBypass(this,x)')
             if mod=='cl':
+                s=s.replace('super.onCreate(b);getWindow()','super.onCreate(b);if(getIntent().getBooleanExtra("ql_settings",false))page=5;getWindow()',1)
                 s=s.replace('x->z.bypass=x','x->com.quantlab.paper.LabRuntime.setBypass(this,x)')
         if mod=='sp' and f.stem=='RestoreActivity':
             s=s.replace('Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK','Intent.FLAG_ACTIVITY_CLEAR_TOP')
