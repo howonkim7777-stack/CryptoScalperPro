@@ -4,7 +4,7 @@ name: Build CryptoScalper V0.85 BLUE APK
 on:
   workflow_dispatch:
   push:
-    branches: [v085-blue-126-quiet-alerts]
+    branches: [v085-blue-127-common-upgrade]
     paths:
       - 'app/**'
       - 'build.gradle'
@@ -26,11 +26,11 @@ jobs:
       - name: Prove strategy and persisted account files unchanged; test silent policy
         shell: bash
         run: |
-          git fetch --depth=1 origin 92ed5062678fecbbcc807191778958633bddb911
+          git fetch --depth=1 origin f2d6e67685207e521ecb8a03b41d10310d0bfe50
           python3 - <<'PYCODE'
           import subprocess
           p='app/src/main/java/com/scalper/pro/'
-          allowed={'MainActivity.java','TradeAlerts125.java','Watchdog125.java','QuietAlertPolicy.java','QuietHealth.java','QuietAlertPanel.java'}
+          allowed={'MainActivity.java','QuantSettingsUi.java'}
           changed=subprocess.check_output(['git','diff','--name-only','FETCH_HEAD','HEAD','--',p],text=True).splitlines()
           assert all(x.rsplit('/',1)[-1] in allowed for x in changed),changed
           print('PASS all strategy, engine, connection and account serialization code unchanged')
@@ -103,7 +103,7 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk | tee "$RUNNER_TEMP/signature.txt"
           grep -qi '2487f30ab1e34da24b877e6c963cc5932eb00592f397011f9853ff59b3d14dfa' "$RUNNER_TEMP/signature.txt"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep "package: name='com.scalper.pro.blue.v085.restoresafe' versionCode='866' versionName='0.85.126'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep "package: name='com.scalper.pro.blue.v085.restoresafe' versionCode='867' versionName='0.85.127'"
 
       - name: Confirm same signer as installed 0.85.122 UI APK
         shell: bash
@@ -127,7 +127,7 @@ jobs:
         id: upload-apk
         uses: actions/upload-artifact@v4
         with:
-          name: Scalper_Pro_V0.85_BLUE_126_SIGNED_APK
+          name: Scalper_Pro_V0.85_BLUE_127_SIGNED_APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
