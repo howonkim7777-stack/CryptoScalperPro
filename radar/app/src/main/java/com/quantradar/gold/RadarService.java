@@ -21,7 +21,12 @@ public final class RadarService extends Service {
  private static final String HEALTH_TAG="radar-health";private static final int HEALTH_ID=1;
  private volatile WebSocket socket;private volatile boolean alive;private long lastSocket,nextConnect,lastSave,startedElapsed;private int backoff=1;
  private final MonitorHealth health=new MonitorHealth();private boolean faultNotified;
- private final long[][] oldAt=new long[12][2];private final int[][] oldScore=new int[12][2];private final long[] evalClock=new long[12];private int repairIndex;private final long[] receivedEvent=new long[12],receivedWall=new long[12];
+ private final long[][] oldAt=new long[12][2];private final int[][] oldScore=new int[12][2];private final long[] evalClock=new long[12];private int repairIndex;private final long[] receivedEvent=new long[12],receivedWall=new long[12],hourLiveEnd=new long[12],immediateView=new long[12],nextRepair=new long[12],nextTicker=new long[12],nextOI=new long[12];
+ private long nextMeta;private int metaBackoff=15;private final int[] repairBackoff=new int[12];
+ private Data indexedData;private int indexedSize;
+ @SuppressWarnings("unchecked") private final ArrayList<Virtual>[] tracking=new ArrayList[12];
+ private void syncVirtual(long now){if(indexedData!=db.d||indexedSize>db.d.virtual.size()){indexedData=db.d;indexedSize=0;for(int i=0;i<12;i++)tracking[i]=new ArrayList<>();}while(indexedSize<db.d.virtual.size()){Virtual v=db.d.virtual.get(indexedSize++);int i=Arrays.asList(SYMBOLS).indexOf(v.symbol);if(i>=0&&Power106.track(v,now))tracking[i].add(v);}}
+
  public static void channels(Context c){
   NotificationManager n=c.getSystemService(NotificationManager.class);
   // Existing signal channel IDs and user-selected sounds remain intact.
@@ -49,7 +54,7 @@ public final class RadarService extends Service {
   if(in!=null&&"STOP".equals(in.getAction())){synchronized(db){db.d.settings.running=false;db.save();}stopSelf();return START_NOT_STICKY;}
   if(!db.d.settings.running){stopSelf();return START_NOT_STICKY;}
   startForeground(100,notification(QUIET_MONITOR,"QUANT RADAR (GOLD)","공개시세 감시 · 주문 없음",-1,true));
-  if(!alive){alive=true;startedElapsed=SystemClock.elapsedRealtime();health.reset();faultNotified=false;synchronized(db){db.monitorActive=true;db.started=System.currentTimeMillis();Arrays.fill(db.d.lastBoundary,0);for(Market m:db.market){m.lastClosedEval=0;m.lastEvent=0;}db.network="접속 중";}clock=Executors.newSingleThreadScheduledExecutor();rest=Executors.newSingleThreadScheduledExecutor();clock.scheduleWithFixedDelay(()->safe(this::tick),0,2,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(()->safe(this::repair),0,8,TimeUnit.SECONDS);}
+  if(!alive){alive=true;startedElapsed=SystemClock.elapsedRealtime();health.reset();faultNotified=false;synchronized(db){db.monitorActive=true;db.started=System.currentTimeMillis();Arrays.fill(db.d.lastBoundary,0);for(Market m:db.market){m.lastClosedEval=0;m.lastEvent=0;}db.network="접속 중";db.packets=db.previews=db.confirmedEvals=db.dChecks=db.restCalls=db.diskWrites=0;}clock=Executors.newSingleThreadScheduledExecutor();rest=Executors.newSingleThreadScheduledExecutor();clock.scheduleWithFixedDelay(()->safe(this::tick),0,5,TimeUnit.SECONDS);rest.scheduleWithFixedDelay(()->safe(this::repair),0,4,TimeUnit.SECONDS);}
   return START_STICKY;
  }
  private void safe(Runnable r){try{if(alive)r.run();}catch(Throwable ex){synchronized(db){if(!alive||!db.d.settings.running)return;db.network="엔진 오류: "+ex.getClass().getSimpleName();db.online=false;healthAlert(health.observe(SystemClock.elapsedRealtime(),System.currentTimeMillis(),true,true),"엔진 작업 오류",db.network);}}}
@@ -86,13 +91,13 @@ public final class RadarService extends Service {
  private void stampEvent(Event ev,int i,long sentAt){ev.exchangeEvent=receivedEvent[i];ev.receiveTime=receivedWall[i];ev.evaluationTime=ev.time;ev.notifyApiTime=sentAt;ev.trendSnapshot=trendText(i);}
  private void updateTrend(int i,long now,boolean liveClosed){
   Settings s=db.d.settings;Market m=db.market[i];if(!s.radar.on||!s.monitor[i]||!m.frame(60).ready(now))return;
-  Trend105.State state=db.d.trends[i];Frame f=m.frame(60).closedFrame();Frame h=m.frame(240).closedFrame();
+  Trend105.State state=db.d.trends[i];if(state.last>=m.frame(60).last()+60*MIN)return;Frame f=m.frame(60).closedFrame();Frame h=s.radar.fourHour?m.frame(240).closedFrame():null;
   long old=state.last;boolean dirty=false;
   for(int k=99;k<=f.i;k++){long end=f.b.get(k).t+60*MIN;if(end<=state.last)continue;Trend105.Reading r=Trend105.read(f,k,s.radar);if(r==null)continue;
-   boolean higher=false;int hi=h.i;while(hi>=0&&h.b.get(hi).t+240*MIN>end)hi--;if(hi>99){Trend105.Reading x=Trend105.read(h,hi,s.radar),y=Trend105.read(h,hi-1,s.radar);higher=x!=null&&y!=null&&x.direction==r.direction&&y.direction==r.direction;}
+   boolean higher=false;int hi=h==null?-1:h.i;while(hi>=0&&h.b.get(hi).t+240*MIN>end)hi--;if(hi>99){Trend105.Reading x=Trend105.read(h,hi,s.radar),y=Trend105.read(h,hi-1,s.radar);higher=x!=null&&y!=null&&x.direction==r.direction&&y.direction==r.direction;}
    int n=state.accept(end,r.direction,s.radar,higher);dirty=true;
    if(n>0&&old>0){Trend105.Change c=new Trend105.Change();c.id=++db.d.seq;c.time=now;c.bar=end;c.symbol=m.sym;c.direction=r.direction;c.count=n;c.target=s.radar.bars;
-    boolean current=liveClosed&&k==f.i&&now>=end&&now-end<=30_000;
+    boolean current=liveClosed&&end==hourLiveEnd[i]&&k==f.i&&now>=end&&now-end<=30_000;
     if(current&&s.notify[i]){boolean finalStage=n==s.radar.bars;boolean enabled=finalStage?s.radar.notify:n>=Math.max(1,(s.radar.bars*3+3)/4)?s.radar.near:s.radar.prepare;if(enabled)c.sent=post(finalStage?"qr105_T8":"qr105_T8_watch","[T8] "+m.sym+" "+Trend105.direction(r.direction)+" "+n+"/"+s.radar.bars,MainActivity.time(end)+" 확정봉 · "+(finalStage?"추세전환 확정":"전환 감시")+" · 미래 지속 보장 없음",i);}
     db.d.trendEvents.add(c);
    }
@@ -101,8 +106,10 @@ public final class RadarService extends Service {
  private void immediateD(int i,Market m,long event,long now,boolean closed){
   Settings s=db.d.settings;if(!s.monitor[i]||!s.strategies||!s.profiles[3].on||!s.radar.immediate||!m.supported||!m.frame(1).ready(now)||stale(now,event,s.stale))return;
   if(!closed&&(m.frame(1).live==null||m.frame(1).live.t!=now/MIN*MIN))return;
-  Eval e=Trend105.immediate(m,s,now);if(!finite(e.dDif)||!finite(e.dRsi)||!finite(e.dDist))return;m.immediate=e;
-  for(int d=0;d<2;d++){Trend105.Episode ep=db.d.immediate[i][d];boolean was=ep.active;if(!ep.update(e.prep[d][3],event,s.configVersion)){if(was&&!ep.active)db.save();continue;}
+  Strategy103.Profile p=s.profiles[3];Strategy103.DSeries ds=m.frame(1).dSeries(p,true);int at=ds.n-1;if(!ds.ready(at,p))return;db.dChecks++;
+  Eval e=null;if(now-immediateView[i]>=1000){immediateView[i]=now;e=Trend105.immediate(m,s,now);m.immediate=e;}
+  for(int d=0;d<2;d++){Trend105.Episode ep=db.d.immediate[i][d];boolean was=ep.active;if(!ep.update(ds.setup(at,d,p),event,s.configVersion)){if(was&&!ep.active){db.save();if(e==null){e=Trend105.immediate(m,s,now);m.immediate=e;}}continue;}
+   if(e==null){e=Trend105.immediate(m,s,now);m.immediate=e;}
    ep.id=++db.d.seq;Eval common=m.preview;Watch w=new Watch();w.version=s.configVersion;w.id=ep.id;
    boolean eligible=s.notify[i]&&s.radar.immediateAlert;String title="[D 즉시] "+m.sym+" "+direction(d)+" · 회복 미확인";
    boolean sent=eligible&&post("qr105_D_immediate",title,MainActivity.time(now)+" · "+fmt(m.price)+" · DIF/ATR "+fmt(e.dDif)+" / RSI "+fmt(e.dRsi)+" / EMA 이격 "+fmt(e.dDist)+" ATR · 기준 "+(d==0?"≤−"+s.profiles[3].difAtr+" / RSI≤"+s.profiles[3].rsiLow+" / ≤−"+s.profiles[3].priceAtr:"≥+"+s.profiles[3].difAtr+" / RSI≥"+s.profiles[3].rsiHigh+" / ≥+"+s.profiles[3].priceAtr)+" · 진행봉 변경 가능 · "+trendText(i),i);
@@ -118,7 +125,7 @@ public final class RadarService extends Service {
  private void reaction(int i,Bar b){Market m=db.market[i];long end=b.t+MIN;int[] times={1,3,5,15,30,60,120};for(int j=db.d.events.size()-1;j>=0;j--){Event e=db.d.events.get(j);if(end-e.time>121*MIN)break;if(!m.sym.equals(e.symbol)||e.price<=0||!finite(e.price)||b.t<(e.time/MIN+1)*MIN||b.t<=e.reactionLast)continue;
    if(e.reactionLast==0&&b.t!=(e.time/MIN+1)*MIN||e.reactionLast>0&&b.t!=e.reactionLast+MIN){e.reactionLast=Long.MAX_VALUE;continue;}e.reactionLast=b.t;int z=e.dir==0?1:-1;e.reactionMfe=Math.max(e.reactionMfe,100*z*((z>0?b.h:b.l)/e.price-1));e.reactionMae=Math.min(e.reactionMae,100*z*((z>0?b.l:b.h)/e.price-1));for(int k=0;k<times.length;k++)if(end>=(e.time/MIN+1+times[k])*MIN&&(e.reactionMask&(1<<k))==0){e.reaction[k]=100*z*(b.c/e.price-1);e.reactionMask|=1<<k;}}
  }
- private void connect(){if(!alive)return;StringBuilder streams=new StringBuilder();for(String s:SYMBOLS)for(int tf:TF){if(streams.length()>0)streams.append('/');streams.append(s.toLowerCase(Locale.US)).append("@kline_").append(Trend105.tf(tf));}
+ private void connect(){if(!alive)return;StringBuilder streams=new StringBuilder();for(String s:SYMBOLS){if(streams.length()>0)streams.append('/');streams.append(s.toLowerCase(Locale.US)).append("@kline_1m");}
   socket=http.newWebSocket(new Request.Builder().url("wss://fstream.binance.com/market/stream?streams="+streams).build(),new WebSocketListener(){
    @Override public void onOpen(WebSocket w,Response r){if(!alive||w!=socket)return;synchronized(db){lastSocket=System.currentTimeMillis();backoff=1;db.network="시세 연결 · 누락봉 확인";}}
    @Override public void onMessage(WebSocket w,String txt){if(!alive||w!=socket)return;try{handle(new JSONObject(txt).getJSONObject("data"));}catch(Exception ignored){}}
@@ -140,20 +147,30 @@ public final class RadarService extends Service {
    else healthAlert(health.observe(elapsed,wall,!db.online,false),"감시 데이터 지연",db.network+(db.online?"":" · 지연 종목 확정/가상 신규체결 보류"));
    if(health.fault()&&db.online)db.network+=" · 복구 확인 중";
   }
-  for(Virtual v:db.d.virtual)if(v.entryTime==0&&!v.done()&&now-v.signal>90_000)v.status="취소";
-  if(wall-lastSave>=10000){lastSave=wall;db.save();}
+  syncVirtual(now);for(ArrayList<Virtual> list:tracking){for(Virtual v:list)if(v.entryTime==0&&!v.done()&&now-v.signal>90_000){v.status="취소";db.dirty=true;}list.removeIf(v->!Power106.track(v,now));}
+  if(db.dirty&&wall-lastSave>=30000){lastSave=wall;db.save();}
  }}
- private void handle(JSONObject j)throws Exception {long event=j.getLong("E");JSONObject k=j.getJSONObject("k");int i=Arrays.asList(SYMBOLS).indexOf(k.getString("s"));if(i<0)return;String tf=k.getString("i");int n=Integer.parseInt(tf.substring(0,tf.length()-1))*(tf.endsWith("h")?60:1);Bar b=new Bar(k.getLong("t"),k.getDouble("o"),k.getDouble("h"),k.getDouble("l"),k.getDouble("c"),k.getDouble("v"),k.getDouble("q"));boolean closed=k.getBoolean("x");
-  synchronized(db){Settings s=db.d.settings;Market m=db.market[i];long now=db.now();if(Math.abs(event-now)>s.stale*1000L||!b.valid())return;lastSocket=System.currentTimeMillis();db.received=lastSocket;m.lastRx=lastSocket;m.lastEvent=Math.max(m.lastEvent,event);if(event<m.frame(n).lastEvent)return;if(!m.frame(n).put(b,closed))return;m.frame(n).lastEvent=event;receivedEvent[i]=event;receivedWall[i]=now;if(n==60&&closed)updateTrend(i,now,true);if(n==1){m.price=b.c;for(Virtual v:db.d.virtual)if(v.symbol.equals(m.sym)){if(!closed)v.open(b,now,m.fresh(now,s)&&m.frame(1).ready(now));else v.closeBar(b,m.fresh(now,s));}if(closed)reaction(i,b);immediateD(i,m,event,now,closed);}
-   if(n==60&&!closed)updateTrend(i,now,false);if(!s.monitor[i]||!m.ready(now)||!m.fresh(now,s))return;
+ private void handle(JSONObject j)throws Exception {long event=j.getLong("E");JSONObject k=j.getJSONObject("k");int i=Arrays.asList(SYMBOLS).indexOf(k.getString("s"));if(i<0||!"1m".equals(k.getString("i")))return;Bar b=new Bar(k.getLong("t"),k.getDouble("o"),k.getDouble("h"),k.getDouble("l"),k.getDouble("c"),k.getDouble("v"),k.getDouble("q"));boolean closed=k.getBoolean("x");
+  synchronized(db){Settings s=db.d.settings;Market m=db.market[i];long now=db.now();if(!alive||Math.abs(event-now)>s.stale*1000L||!b.valid()||event<m.frame(1).lastEvent)return;
+   lastSocket=System.currentTimeMillis();db.received=lastSocket;db.packets++;m.lastRx=lastSocket;
+   if(!m.frame(1).put(b,closed))return;m.lastEvent=event;m.frame(1).lastEvent=event;receivedEvent[i]=event;receivedWall[i]=now;m.price=b.c;
+   int higher=m.aggregator.update(m,b,closed,event);if((higher&(1<<4))!=0)hourLiveEnd[i]=b.t+MIN;
+   if(s.monitor[i]&&m.frame(60).last()+60*MIN>db.d.trends[i].last)updateTrend(i,now,hourLiveEnd[i]==m.frame(60).last()+60*MIN);
+   syncVirtual(now);boolean fresh=m.fresh(now,s),ready1=m.frame(1).ready(now);
+   // Only active/recent virtual records: never scan the full archived history per live packet.
+   for(Virtual v:tracking[i]){if(!closed){if(v.entryTime==0&&!v.done()){long before=v.entryTime;boolean was=v.done();v.open(b,now,fresh&&ready1);if(v.entryTime!=before||was!=v.done())db.dirty=true;}}else if(b.t<v.entryTime+120*MIN||v.entryTime==0){v.closeBar(b,fresh);db.dirty=true;}}
+   if(closed){reaction(i,b);db.dirty=true;}
+   immediateD(i,m,event,now,closed);
+   if(!s.monitor[i]||!m.ready(now)||!fresh)return;
    long end=now/MIN*MIN;
-   if(m.lastClosedEval!=end){m.lastClosedEval=end;Eval c=evaluate(m,s,false,end,db.d.channels[i],false);m.confirmed=c;
+   if(m.lastClosedEval!=end){m.lastClosedEval=end;Eval c=evaluate(m,s,false,end,db.d.channels[i],false);m.confirmed=c;db.confirmedEvals++;db.dirty=true;
     boolean contiguous=db.d.lastBoundary[i]==end-MIN&&db.d.evaluatedVersion[i]==s.configVersion;db.d.lastBoundary[i]=end;db.d.evaluatedVersion[i]=s.configVersion;
     for(int d=0;d<2;d++){int mask=modelMask(c,d,s);int delta=mask&~db.d.masks[i][d];db.d.masks[i][d]=mask;
      if(contiguous&&now-end<=30_000){delta|=closedD(i,d,c,end,now);if(delta!=0)confirm103(i,d,c,delta,end,now);}else{for(int model:new int[]{12,13})db.d.modelWatches[i][d][model].previous=c.prep[d][3];}
     }
    }
-   if(now-evalClock[i]>=950){evalClock[i]=now;Eval e=evaluate(m,s,true,now,db.d.channels[i],true);m.preview=e;for(int d=0;d<2;d++)preview103(i,d,e,now);exits(i,m,e);}
+   int interval=db.uiVisible||s.radar.fastPreview?Power106.FRONT_PREVIEW_MS:Power106.BACK_PREVIEW_MS;
+   if(now-evalClock[i]>=interval){evalClock[i]=now;Eval e=evaluate(m,s,true,now,db.d.channels[i],true);m.preview=e;db.previews++;for(int d=0;d<2;d++)preview103(i,d,e,now);exits(i,m,e);}
   }
  }
  private Watch watch(int i,int d,int k){return db.d.modelWatches[i][d][k];}
@@ -220,7 +237,7 @@ public final class RadarService extends Service {
     if(!candidate&&f<0&&!(e.eta[d]>0&&e.eta[d]<s.minLead)&&score<w.score-2)cancel103(i,d,k,e,"조건 약화",now);
     else if(!w.near&&now-w.start>=30_000&&((e.eta[d]>0&&e.eta[d]<=5)||(f<0?score>=Strategy103.limit(s,k)-1:e.strategy[d][f]))){w.near=true;w.stage="임박";near.add(k);}
    }
-   w.previous=candidate;
+   if(w.previous!=candidate)db.dirty=true;w.previous=candidate;
   }
   if(!prep.isEmpty()&&!near.isEmpty()){for(int k:near){Watch w=watch(i,d,k);w.near=false;w.stage="준비";}near.clear();}sendBatch(i,d,e,prep,"준비",now,priority,0);sendBatch(i,d,e,near,"임박",now,priority,0);
  }
@@ -228,13 +245,23 @@ public final class RadarService extends Service {
  private void confirm103(int i,int d,Eval e,int mask,long end,long now){ArrayList<Integer>a=new ArrayList<>();for(int k=0;k<MODELS.length;k++)if((mask&(1<<k))!=0)a.add(k);sendBatch(i,d,e,a,"확정",now,true,end);}
  private void exits(int i,Market m,Eval e){Settings s=db.d.settings;if(!s.exitAlert||!s.notify[i])return;for(Trade t:db.d.trades)if(!t.closed&&t.symbol.equals(m.sym)&&t.entry>0){double roe=100*t.dir*(m.price/t.entry-1)*t.lev;int d=t.dir>0?0:1;String why="";if(t.peakPrice<=0)t.peakPrice=t.entry;if(t.dir>0)t.peakPrice=Math.max(t.peakPrice,m.price);else t.peakPrice=Math.min(t.peakPrice,m.price);Frame f=m.frame(5).closedFrame();double atr=f.now(f.atr);if(roe>=t.tp&&!t.alertTp){t.alertTp=true;why="목표 ROE";}else if(roe<=-t.sl&&!t.alertSl){t.alertSl=true;why="손절 검토";}else if(s.exitTrail&&!t.alertTrail&&finite(atr)&&atr>0&&t.dir*(t.peakPrice-t.entry)>0&&t.dir*(t.peakPrice-m.price)>=s.trailAtr*atr){t.alertTrail=true;why="ATR 트레일링 검토";}else if(!t.alertWeak&&((s.exitMacd&&e.value[1-d][5]==1)||(s.exitRsi&&e.value[1-d][9]==1)||(s.exitDi&&e.value[1-d][12]==1)||(s.exitEma&&e.distance[d]<0)||(s.exitVolume&&e.actual[d][14]<0.5))){t.alertWeak=true;why="지표 약화";}if(!why.isEmpty()){post("exit",m.sym+" "+why,"추정 ROE "+fmt(roe)+"% · 실제 주문 없음",i);db.save();}}}
  private JSONArray array(String path)throws Exception {return new JSONArray(get(path));}
- private String get(String path)throws Exception {if(!path.startsWith("/fapi/v1/klines?")&&!path.equals("/fapi/v1/exchangeInfo")&&!path.equals("/fapi/v1/time")&&!path.startsWith("/futures/data/openInterestHist?")&&!path.startsWith("/fapi/v1/ticker/24hr?"))throw new SecurityException("public paths only");try(Response r=http.newCall(new Request.Builder().url("https://fapi.binance.com"+path).get().build()).execute()){if(!r.isSuccessful()||r.body()==null)throw new java.io.IOException("HTTP "+r.code());return r.body().string();}}
- private void repair(){try{if(repairIndex==0){JSONObject tm=new JSONObject(get("/fapi/v1/time"));long offset=tm.getLong("serverTime")-System.currentTimeMillis();JSONObject ex=new JSONObject(get("/fapi/v1/exchangeInfo"));JSONArray a=ex.getJSONArray("symbols");synchronized(db){db.serverOffset=offset;for(Market m:db.market)m.supported=false;for(int j=0;j<a.length();j++){JSONObject z=a.getJSONObject(j);int n=Arrays.asList(SYMBOLS).indexOf(z.getString("symbol"));if(n>=0)db.market[n].supported="TRADING".equals(z.optString("status"))&&"PERPETUAL".equals(z.optString("contractType"))&&"USDT".equals(z.optString("quoteAsset"));}}}
-  int i=repairIndex%12;Market m=db.market[i];boolean enabled; synchronized(db){enabled=db.d.settings.monitor[i]&&m.supported;if(m.supported)for(Virtual v:db.d.virtual)if(v.symbol.equals(m.sym)&&!v.done()){enabled=true;break;}}if(enabled){
-   for(int n:TF){if(!alive)return;boolean need;synchronized(db){need=!m.frame(n).ready(db.now());}if(!need)continue;int limit=n==1?1500:500;JSONArray a=array("/fapi/v1/klines?symbol="+m.sym+"&interval="+(Trend105.tf(n))+"&limit="+limit);synchronized(db){long now=db.now();for(int j=0;j<a.length();j++){JSONArray k=a.getJSONArray(j);if(k.getLong(6)>=now)continue;m.frame(n).put(new Bar(k.getLong(0),k.getDouble(1),k.getDouble(2),k.getDouble(3),k.getDouble(4),k.getDouble(5),k.getDouble(7)),true);}if(n==60)updateTrend(i,now,false);}}
-   try{JSONObject ticker=new JSONObject(get("/fapi/v1/ticker/24hr?symbol="+m.sym));synchronized(db){m.change=ticker.getDouble("priceChangePercent");}}catch(Exception ignored){}
-   if(db.d.settings.enabled[19])try{JSONArray a=array("/futures/data/openInterestHist?symbol="+m.sym+"&period=5m&limit=2");if(a.length()==2){JSONObject p=a.getJSONObject(0),q=a.getJSONObject(1);double oi=100*(q.getDouble("sumOpenInterest")/p.getDouble("sumOpenInterest")-1);synchronized(db){m.oi=oi;m.oiTime=q.getLong("timestamp");}}}catch(Exception ignored){}
-  }
- }catch(Exception e){synchronized(db){db.network="공개 API 수신 대기: "+e.getMessage();}}finally{repairIndex=(repairIndex+1)%12;}}
+ private String get(String path)throws Exception {if(!path.startsWith("/fapi/v1/klines?")&&!path.equals("/fapi/v1/exchangeInfo")&&!path.equals("/fapi/v1/time")&&!path.startsWith("/futures/data/openInterestHist?")&&!path.startsWith("/fapi/v1/ticker/24hr?"))throw new SecurityException("public paths only");synchronized(db){db.restCalls++;}try(Response r=http.newCall(new Request.Builder().url("https://fapi.binance.com"+path).get().build()).execute()){if(!r.isSuccessful()||r.body()==null)throw new java.io.IOException("HTTP "+r.code());return r.body().string();}}
+ private void repair(){
+  long wall=System.currentTimeMillis();
+  if(wall>=nextMeta){try{JSONObject tm=new JSONObject(get("/fapi/v1/time"));long offset=tm.getLong("serverTime")-System.currentTimeMillis();JSONObject ex=new JSONObject(get("/fapi/v1/exchangeInfo"));JSONArray a=ex.getJSONArray("symbols");synchronized(db){db.serverOffset=offset;for(Market m:db.market)m.supported=false;for(int j=0;j<a.length();j++){JSONObject z=a.getJSONObject(j);int n=Arrays.asList(SYMBOLS).indexOf(z.getString("symbol"));if(n>=0)db.market[n].supported="TRADING".equals(z.optString("status"))&&"PERPETUAL".equals(z.optString("contractType"))&&"USDT".equals(z.optString("quoteAsset"));}}nextMeta=wall+30*MIN;metaBackoff=15;}catch(Exception e){nextMeta=wall+metaBackoff*1000L;metaBackoff=Math.min(120,metaBackoff*2);}}
+  int i=repairIndex%12;repairIndex=(repairIndex+1)%12;if(!alive||wall<nextRepair[i])return;
+  Market m=db.market[i];boolean enabled; synchronized(db){syncVirtual(db.now());enabled=m.supported&&(db.d.settings.monitor[i]||!tracking[i].isEmpty());if(!enabled||m.lastRx<=0||wall-m.lastRx>db.d.settings.stale*1000L)return;}
+  try{
+   for(int n:TF){if(!alive)return;boolean need;int limit;synchronized(db){long now=db.now();if(n>1)Power106.Aggregator.repairHigher(m,now);Series f=m.frame(n);need=!f.ready(now);if(need&&f.size()>=120&&f.contiguous()&&now%(n*MIN)<3000&&f.last()==now/(n*MIN)*(n*MIN)-2*n*MIN)need=false;limit=f.repairLimit(now);}
+    if(!need)continue;JSONArray a=array("/fapi/v1/klines?symbol="+m.sym+"&interval="+Trend105.tf(n)+"&limit="+limit);
+    // Parse outside the shared engine/UI lock.
+    ArrayList<Bar> bars=new ArrayList<>(a.length());long snapshot=db.now();for(int j=0;j<a.length();j++){JSONArray k=a.getJSONArray(j);if(k.getLong(6)>=snapshot)continue;bars.add(new Bar(k.getLong(0),k.getDouble(1),k.getDouble(2),k.getDouble(3),k.getDouble(4),k.getDouble(5),k.getDouble(7)));}
+    synchronized(db){long now=db.now();for(Bar bar:bars)m.frame(n).put(bar,true);Power106.Aggregator.repairHigher(m,now);Bar live=m.frame(1).live;if(live!=null)m.aggregator.update(m,live,false,m.frame(1).lastEvent);if(n==60)updateTrend(i,now,false);}
+   }
+   if(wall>=nextTicker[i]){nextTicker[i]=wall+5*MIN;try{JSONObject ticker=new JSONObject(get("/fapi/v1/ticker/24hr?symbol="+m.sym));synchronized(db){m.change=ticker.getDouble("priceChangePercent");}}catch(Exception ignored){}}
+   if(db.d.settings.enabled[19]&&wall>=nextOI[i]){nextOI[i]=wall+5*MIN;try{JSONArray a=array("/futures/data/openInterestHist?symbol="+m.sym+"&period=5m&limit=2");if(a.length()==2){JSONObject p=a.getJSONObject(0),q=a.getJSONObject(1);double oi=100*(q.getDouble("sumOpenInterest")/p.getDouble("sumOpenInterest")-1);synchronized(db){m.oi=oi;m.oiTime=q.getLong("timestamp");}}}catch(Exception ignored){}}
+   repairBackoff[i]=0;nextRepair[i]=wall+4000;
+  }catch(Exception e){repairBackoff[i]=repairBackoff[i]==0?8:Math.min(120,repairBackoff[i]*2);nextRepair[i]=wall+repairBackoff[i]*1000L;synchronized(db){db.network="공개 API 수신 대기: "+e.getMessage();}}
+ }
  @Override public void onDestroy(){alive=false;if(socket!=null)socket.cancel();if(clock!=null)clock.shutdownNow();if(rest!=null)rest.shutdownNow();http.dispatcher().cancelAll();synchronized(db){db.monitorActive=false;db.online=false;db.started=0;db.network="정지";db.save();}nm.cancel(HEALTH_TAG,HEALTH_ID);stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
 }

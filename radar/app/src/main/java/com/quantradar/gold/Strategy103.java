@@ -47,10 +47,16 @@ public final class Strategy103 {
  /** SMA-seeded EMA/Wilder exactly as the archived 3-day research. */
  static double[] seed(double[] x,int period,boolean wilder){double[] a=new double[x.length];if(x.length<period){Arrays.fill(a,Double.NaN);return a;}double m=0;for(int i=0;i<period;i++)m+=x[i];m/=period;Arrays.fill(a,0,period,m);double k=wilder?1.0/period:2.0/(period+1);for(int i=period;i<x.length;i++)a[i]=wilder?(a[i-1]*(period-1)+x[i])/period:a[i-1]+k*(x[i]-a[i-1]);return a;}
  public static final class DSeries{
-  public final double[] dif,dea,atr,rsi,ema,hist,difAtr,distance;
+  public final double[] dif,dea,atr,rsi,ema,hist,difAtr,distance;private final double[] fast,slow,gain,loss;
   public final List<Bar> bars;public final int n;
   public DSeries(List<Bar> b,Profile p){bars=b;n=b.size();double[] c=new double[n],tr=new double[n],g=new double[n],l=new double[n];for(int i=0;i<n;i++){Bar a=b.get(i);c[i]=a.c;tr[i]=i==0?a.h-a.l:Math.max(a.h-a.l,Math.max(Math.abs(a.h-c[i-1]),Math.abs(a.l-c[i-1])));if(i>0){g[i]=Math.max(0,c[i]-c[i-1]);l[i]=Math.max(0,c[i-1]-c[i]);}}
-   double[] fast=seed(c,p.fast,false),slow=seed(c,p.slow,false);dif=new double[n];for(int i=0;i<n;i++)dif[i]=fast[i]-slow[i];dea=seed(dif,p.signal,false);atr=seed(tr,p.atr,true);ema=seed(c,p.ema,false);double[] gain=seed(g,p.rsiPeriod,true),loss=seed(l,p.rsiPeriod,true);rsi=new double[n];hist=new double[n];difAtr=new double[n];distance=new double[n];for(int i=0;i<n;i++){rsi[i]=loss[i]>0?100-100/(1+gain[i]/loss[i]):gain[i]>0?100:50;hist[i]=dif[i]-dea[i];difAtr[i]=atr[i]>0?dif[i]/atr[i]:Double.NaN;distance[i]=atr[i]>0?(c[i]-ema[i])/atr[i]:Double.NaN;}
+   fast=seed(c,p.fast,false);slow=seed(c,p.slow,false);dif=new double[n];for(int i=0;i<n;i++)dif[i]=fast[i]-slow[i];dea=seed(dif,p.signal,false);atr=seed(tr,p.atr,true);ema=seed(c,p.ema,false);gain=seed(g,p.rsiPeriod,true);loss=seed(l,p.rsiPeriod,true);rsi=new double[n];hist=new double[n];difAtr=new double[n];distance=new double[n];for(int i=0;i<n;i++){rsi[i]=loss[i]>0?100-100/(1+gain[i]/loss[i]):gain[i]>0?100:50;hist[i]=dif[i]-dea[i];difAtr[i]=atr[i]>0?dif[i]/atr[i]:Double.NaN;distance[i]=atr[i]>0?(c[i]-ema[i])/atr[i]:Double.NaN;}
+  }
+  void updateLast(Bar a,Profile p){int i=n-1,j=i-1;if(j<0||bars.get(i).t!=a.t)throw new IllegalArgumentException("live D");double prev=bars.get(j).c;bars.set(i,a);
+   double tr=Math.max(a.h-a.l,Math.max(Math.abs(a.h-prev),Math.abs(a.l-prev))),g=Math.max(0,a.c-prev),l=Math.max(0,prev-a.c);
+   fast[i]=fast[j]+2.0/(p.fast+1)*(a.c-fast[j]);slow[i]=slow[j]+2.0/(p.slow+1)*(a.c-slow[j]);dif[i]=fast[i]-slow[i];dea[i]=dea[j]+2.0/(p.signal+1)*(dif[i]-dea[j]);
+   atr[i]=(atr[j]*(p.atr-1)+tr)/p.atr;ema[i]=ema[j]+2.0/(p.ema+1)*(a.c-ema[j]);gain[i]=(gain[j]*(p.rsiPeriod-1)+g)/p.rsiPeriod;loss[i]=(loss[j]*(p.rsiPeriod-1)+l)/p.rsiPeriod;
+   rsi[i]=loss[i]>0?100-100/(1+gain[i]/loss[i]):gain[i]>0?100:50;hist[i]=dif[i]-dea[i];difAtr[i]=atr[i]>0?dif[i]/atr[i]:Double.NaN;distance[i]=atr[i]>0?(a.c-ema[i])/atr[i]:Double.NaN;
   }
   public boolean ready(int i,Profile p){return i>=Math.max(99,Math.max(p.ema,Math.max(p.slow+p.signal,p.atr))*2)&&i<n&&finite(difAtr[i])&&finite(distance[i])&&finite(rsi[i]);}
   public boolean setup(int i,int d,Profile p){return ready(i,p)&&matches(d,difAtr[i],rsi[i],distance[i],p);}

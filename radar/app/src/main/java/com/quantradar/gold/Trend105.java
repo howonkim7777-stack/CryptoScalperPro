@@ -13,7 +13,7 @@ public final class Trend105 {
   private static final long serialVersionUID=1;
   public boolean on=true,notify=true,prepare=false,near=false,fourHour=false,fiveAdx=false,immediate=true,immediateAlert=true,ce=false,bAdx=false,legacySound=false,strategyChannels=false,qMute=false;
   public int votes=4,bars=8,filterTf=15,filterMask=31,sort=0,signalFilter=0,modelFilter=-2;
-  public boolean descending=true;
+  public boolean descending=true,fastPreview=false;
   public double strongAdx=25,strongSlope=.25,emaNeutral=.10,slopeNeutral=.05,diNeutral=2;
  }
  public static final class State implements Serializable {
@@ -53,8 +53,8 @@ public final class Trend105 {
  public static String direction(int x){return x>0?"상승":x<0?"하락":"미정/중립";}
  /** Evaluate 1m only, not contingent on other timeframes. */
  public static Eval immediate(Market m,Settings s,long now){
-  Frame f=new Frame(m.frame(1).list(true));Eval e=new Eval(now,true);
-  Strategy103.Profile p=s.profiles[3];Strategy103.DSeries ds=new Strategy103.DSeries(f.b,p);
+  Frame f=m.frame(1).progressFrame();Eval e=new Eval(now,true);
+  Strategy103.Profile p=s.profiles[3];Strategy103.DSeries ds=m.frame(1).dSeries(p,true);
   for(int d=0;d<2;d++)Strategy103.applyD(e,f,p,ds,d);return e;
  }
  public static final class Episode implements Serializable{

@@ -1,7 +1,7 @@
 name: "QUANT RADAR GOLD V1.0"
 on:
   push:
-    branches: [quant-radar-gold-v10-105-trend-alert]
+    branches: [quant-radar-gold-v10-106-power]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,12 +21,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import subprocess
-          paths=subprocess.check_output(['git','diff','--name-only','4a3a61a17e298b4df464f537671a3aad9ca9534e','HEAD'],text=True).splitlines()
+          paths=subprocess.check_output(['git','diff','--name-only','fe6025add717abee0747db69c6c97e123d211576','HEAD'],text=True).splitlines()
           assert paths and all(p.startswith('radar/') or p=='.github/workflows/quant-radar-gold.yml' for p in paths),paths
           print('PASS existing source unchanged')
           PY
           mkdir -p "$RUNNER_TEMP/radar-test"
-          javac -d "$RUNNER_TEMP/radar-test" radar/app/src/main/java/com/quantradar/gold/RadarCore.java radar/app/src/main/java/com/quantradar/gold/Strategy103.java radar/app/src/main/java/com/quantradar/gold/Trend105.java radar/app/src/main/java/com/quantradar/gold/MonitorHealth.java radar/tests/RadarCoreTest.java radar/tests/MonitorHealthTest.java
+          javac -d "$RUNNER_TEMP/radar-test" radar/app/src/main/java/com/quantradar/gold/RadarCore.java radar/app/src/main/java/com/quantradar/gold/Strategy103.java radar/app/src/main/java/com/quantradar/gold/Trend105.java radar/app/src/main/java/com/quantradar/gold/Power106.java radar/app/src/main/java/com/quantradar/gold/MonitorHealth.java radar/tests/RadarCoreTest.java radar/tests/MonitorHealthTest.java
           java -cp "$RUNNER_TEMP/radar-test" com.quantradar.gold.RadarCoreTest
           java -cp "$RUNNER_TEMP/radar-test" com.quantradar.gold.MonitorHealthTest
       - name: Verify #102 migration and D strategy boundaries
@@ -37,7 +37,7 @@ jobs:
           done
           javac -d "$RUNNER_TEMP/legacy-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java "$RUNNER_TEMP/legacy-src/"*.java radar/tests/LegacyFixture103.java
           java -cp "$RUNNER_TEMP/legacy-classes" com.quantradar.gold.LegacyFixture103 "$RUNNER_TEMP/legacy.dat"
-          javac -d "$RUNNER_TEMP/new-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java radar/app/src/main/java/com/quantradar/gold/{RadarCore,RadarStore,Strategy103,Trend105}.java radar/tests/Migration103Test.java radar/tests/DReplay103Test.java
+          javac -d "$RUNNER_TEMP/new-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java radar/app/src/main/java/com/quantradar/gold/{RadarCore,RadarStore,Strategy103,Trend105,Power106}.java radar/tests/Migration103Test.java radar/tests/DReplay103Test.java
           java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Migration103Test "$RUNNER_TEMP/legacy.dat" "$RUNNER_TEMP/new.dat"
           java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.DReplay103Test
       - name: Verify #104 state migration and T8 / immediate D
@@ -50,6 +50,16 @@ jobs:
           java -cp "$RUNNER_TEMP/old104-classes" com.quantradar.gold.LegacyFixture105 "$RUNNER_TEMP/old104.dat"
           javac -cp "$RUNNER_TEMP/new-classes" -d "$RUNNER_TEMP/new-classes" radar/tests/Trend105Test.java
           java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Trend105Test "$RUNNER_TEMP/old104.dat"
+      - name: Verify #105 migration, live indicator parity and power workload
+        run: |
+          mkdir -p "$RUNNER_TEMP/old105" "$RUNNER_TEMP/old105-classes"
+          for f in RadarCore RadarStore Strategy103 Trend105; do
+            git show fe6025add717abee0747db69c6c97e123d211576:radar/app/src/main/java/com/quantradar/gold/$f.java > "$RUNNER_TEMP/old105/$f.java"
+          done
+          javac -d "$RUNNER_TEMP/old105-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java "$RUNNER_TEMP/old105/"*.java radar/tests/LegacyFixture106.java
+          java -cp "$RUNNER_TEMP/old105-classes" com.quantradar.gold.LegacyFixture106 "$RUNNER_TEMP/old105.dat"
+          javac -cp "$RUNNER_TEMP/new-classes" -d "$RUNNER_TEMP/new-classes" radar/tests/Power106Test.java
+          java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Power106Test "$RUNNER_TEMP/old105.dat"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
@@ -70,17 +80,17 @@ jobs:
           key="$RUNNER_TEMP/radar.jks"
           printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode > "$key"
           mkdir -p deliver
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out deliver/QUANT_RADAR_GOLD_V1.0_105.apk radar/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out deliver/QUANT_RADAR_GOLD_V1.0_106.apk radar/app/build/outputs/apk/debug/app-debug.apk
           rm -f "$key"
       - name: Verify package and signature
         run: |
-          apk=deliver/QUANT_RADAR_GOLD_V1.0_105.apk
+          apk=deliver/QUANT_RADAR_GOLD_V1.0_106.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/radar-signature.txt"
           grep -qi '2487f30ab1e34da24b877e6c963cc5932eb00592f397011f9853ff59b3d14dfa' "$RUNNER_TEMP/radar-signature.txt"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.quantradar.gold' versionCode='105'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.quantradar.gold' versionCode='106'"
           unzip -t "$apk" >/dev/null
       - uses: actions/upload-artifact@v4
         with:
-          name: QUANT_RADAR_GOLD_V1.0_105
-          path: deliver/QUANT_RADAR_GOLD_V1.0_105.apk
+          name: QUANT_RADAR_GOLD_V1.0_106
+          path: deliver/QUANT_RADAR_GOLD_V1.0_106.apk
           if-no-files-found: error

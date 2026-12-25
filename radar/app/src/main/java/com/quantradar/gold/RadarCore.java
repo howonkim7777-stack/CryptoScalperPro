@@ -19,16 +19,43 @@ public final class RadarCore {
  }
  public static boolean finite(double x){return Double.isFinite(x);}
  public static final class Series {
-  public final int tf; private final TreeMap<Long,Bar> closed=new TreeMap<>(); public Bar live; public long lastEvent; private Frame cache;
+  public final int tf; private final TreeMap<Long,Bar> closed=new TreeMap<>(); public Bar live; public long lastEvent;
+  private Frame cache,progressCache;private Strategy103.DSeries dClosed,dProgress;
+  private long revision,progressRevision=-1,dClosedRevision=-1,dProgressRevision=-1;
+  private long dKey=Long.MIN_VALUE,dProgressKey=Long.MIN_VALUE;public long fullFrames,fullD,incrementalFrames,incrementalD;
   public Series(int tf){this.tf=tf;}
+  public long revision(){return revision;}
+  public int size(){return closed.size();}
+  public long first(){return closed.isEmpty()?-1:closed.firstKey();}
+  public Bar at(long t){return closed.get(t);}
+  static boolean same(Bar a,Bar b){return a!=null&&b!=null&&a.t==b.t&&a.o==b.o&&a.h==b.h&&a.l==b.l&&a.c==b.c&&a.v==b.v&&a.q==b.q;}
   public boolean put(Bar b,boolean isClosed){if(!b.valid()||b.t%(tf*MIN)!=0)return false;
-   if(isClosed){cache=null;closed.put(b.t,b);while(closed.size()>(tf==1?1600:500))closed.pollFirstEntry();if(live!=null&&live.t<=b.t)live=null;return true;}
+   if(isClosed){if(!same(closed.get(b.t),b)){cache=null;revision++;closed.put(b.t,b);while(closed.size()>(tf==1?1600:500))closed.pollFirstEntry();}if(live!=null&&live.t<=b.t)live=null;return true;}
    if((closed.isEmpty()||b.t>closed.lastKey())&&(live==null||b.t>=live.t)){live=b;return true;}return false;
   }
-  public Frame closedFrame(){if(cache==null)cache=new Frame(list(false));return cache;}
+  public boolean attached(){return live!=null&&(closed.isEmpty()||live.t==last()+tf*MIN);}
+  public Frame closedFrame(){if(cache==null){cache=new Frame(list(false));fullFrames++;}return cache;}
+  /** Same seed/window as the old full computation, recompute only the unfinished row. */
+  public Frame progressFrame(){if(!attached())return closedFrame();
+   if(progressCache==null||progressRevision!=revision||progressCache.i<20||progressCache.b.get(progressCache.i).t!=live.t){progressCache=new Frame(list(true));progressRevision=revision;fullFrames++;}
+   else if(!same(progressCache.b.get(progressCache.i),live)){progressCache.updateLast(live);incrementalFrames++;}
+   return progressCache;
+  }
+  public Strategy103.DSeries dSeries(Strategy103.Profile p,boolean progress){
+   long key=(((long)p.fast*1000+p.slow)*1000+p.signal)*1000+p.atr;key=(key*1000+p.ema)*1000+p.rsiPeriod;
+   if(!progress||!attached()){
+    if(dClosed==null||dClosedRevision!=revision||dKey!=key){dClosed=new Strategy103.DSeries(list(false),p);dClosedRevision=revision;dKey=key;fullD++;}return dClosed;
+   }
+   if(dProgress==null||dProgressRevision!=revision||dProgressKey!=key||dProgress.n<=Math.max(p.ema,Math.max(p.fast,Math.max(p.slow,Math.max(p.signal,Math.max(p.atr,p.rsiPeriod)))))||dProgress.bars.get(dProgress.n-1).t!=live.t){dProgress=new Strategy103.DSeries(list(true),p);dProgressRevision=revision;dProgressKey=key;fullD++;}
+   else if(!same(dProgress.bars.get(dProgress.n-1),live)){dProgress.updateLast(live,p);incrementalD++;}
+   return dProgress;
+  }
   public long last(){return closed.isEmpty()?-1:closed.lastKey();}
-  public boolean ready(long now){long expected=now/(tf*MIN)*(tf*MIN)-tf*MIN;if(closed.size()<120||last()!=expected)return false;long next=-1;for(Bar b:closed.values()){if(next>=0&&b.t!=next)return false;next=b.t+tf*MIN;}return true;}
-  public List<Bar> list(boolean progress){ArrayList<Bar> a=new ArrayList<>(closed.values());if(progress&&live!=null&&(a.isEmpty()||live.t==a.get(a.size()-1).t+tf*MIN))a.add(live);return a;}
+  // Unique aligned TreeMap keys: matching span + count is equivalent to scanning every bar.
+  public boolean contiguous(){return !closed.isEmpty()&&(last()-first())/(tf*MIN)+1==closed.size();}
+  public boolean ready(long now){long expected=now/(tf*MIN)*(tf*MIN)-tf*MIN;return closed.size()>=120&&last()==expected&&contiguous();}
+  public int repairLimit(long now){int cap=tf==1?1500:500;if(size()<120||!contiguous())return cap;long expected=now/(tf*MIN)*(tf*MIN)-tf*MIN;return (int)Math.min(cap,Math.max(3,(expected-last())/(tf*MIN)+2));}
+  public List<Bar> list(boolean progress){ArrayList<Bar> a=new ArrayList<>(closed.values());if(progress&&attached())a.add(live);return a;}
  }
  public static final class Settings implements Serializable{
   private static final long serialVersionUID=1L;
@@ -43,13 +70,32 @@ public final class RadarCore {
  public static final class Frame {
   public final List<Bar>b;public final double[] e7,e20,e50,e99,dif,dea,hist,atr,adx,plus,minus,rsi6,rsi14,k,d,bb,mid,rvol,ar;
   public final int i;
+  private final double[] close,high,low,volume,fast,slow,pdm,mdm,g6,l6,g14,l14,raw;
   public Frame(List<Bar>b){
-   this.b=b;i=b.size()-1;int n=b.size();double[] close=new double[n],high=new double[n],low=new double[n],volume=new double[n],tr=new double[n],pd=new double[n],md=new double[n],gain=new double[n],loss=new double[n];
+   this.b=b;i=b.size()-1;int n=b.size();close=new double[n];high=new double[n];low=new double[n];volume=new double[n];double[] tr=new double[n],pd=new double[n],md=new double[n],gain=new double[n],loss=new double[n];
    for(int j=0;j<n;j++){Bar x=b.get(j);close[j]=x.c;high[j]=x.h;low[j]=x.l;volume[j]=x.v;tr[j]=j==0?x.h-x.l:Math.max(x.h-x.l,Math.max(Math.abs(x.h-close[j-1]),Math.abs(x.l-close[j-1])));if(j>0){double up=x.h-high[j-1],dn=low[j-1]-x.l;pd[j]=up>dn&&up>0?up:0;md[j]=dn>up&&dn>0?dn:0;gain[j]=Math.max(0,x.c-close[j-1]);loss[j]=Math.max(0,close[j-1]-x.c);}}
-   e7=ema(close,7);e20=ema(close,20);e50=ema(close,50);e99=ema(close,99);double[] a=ema(close,12),z=ema(close,26);dif=new double[n];hist=new double[n];for(int j=0;j<n;j++)dif[j]=a[j]-z[j];dea=ema(dif,9);for(int j=0;j<n;j++)hist[j]=dif[j]-dea[j];
-   atr=wilder(tr,14);double[] p=wilder(pd,14),m=wilder(md,14),dx=new double[n];plus=new double[n];minus=new double[n];for(int j=0;j<n;j++){plus[j]=atr[j]>0?100*p[j]/atr[j]:0;minus[j]=atr[j]>0?100*m[j]/atr[j]:0;dx[j]=plus[j]+minus[j]>0?100*Math.abs(plus[j]-minus[j])/(plus[j]+minus[j]):0;}adx=wilder(dx,14);rsi6=rsi(gain,loss,6);rsi14=rsi(gain,loss,14);
-   double[] raw=new double[n];Arrays.fill(raw,Double.NaN);for(int j=13;j<n;j++){double hi=range(high,j-13,j,true),lo=range(low,j-13,j,false);raw[j]=hi>lo?100*(close[j]-lo)/(hi-lo):50;}k=sma(raw,3);d=sma(k,3);bb=new double[n];mid=new double[n];rvol=new double[n];ar=new double[n];Arrays.fill(bb,Double.NaN);Arrays.fill(mid,Double.NaN);Arrays.fill(rvol,Double.NaN);Arrays.fill(ar,Double.NaN);
+   e7=ema(close,7);e20=ema(close,20);e50=ema(close,50);e99=ema(close,99);fast=ema(close,12);slow=ema(close,26);dif=new double[n];hist=new double[n];for(int j=0;j<n;j++)dif[j]=fast[j]-slow[j];dea=ema(dif,9);for(int j=0;j<n;j++)hist[j]=dif[j]-dea[j];
+   atr=wilder(tr,14);pdm=wilder(pd,14);mdm=wilder(md,14);double[] dx=new double[n];plus=new double[n];minus=new double[n];for(int j=0;j<n;j++){plus[j]=atr[j]>0?100*pdm[j]/atr[j]:0;minus[j]=atr[j]>0?100*mdm[j]/atr[j]:0;dx[j]=plus[j]+minus[j]>0?100*Math.abs(plus[j]-minus[j])/(plus[j]+minus[j]):0;}adx=wilder(dx,14);g6=wilder(gain,6);l6=wilder(loss,6);g14=wilder(gain,14);l14=wilder(loss,14);rsi6=new double[n];rsi14=new double[n];for(int j=0;j<n;j++){rsi6[j]=rsiValue(g6[j],l6[j]);rsi14[j]=rsiValue(g14[j],l14[j]);}
+   raw=new double[n];Arrays.fill(raw,Double.NaN);for(int j=13;j<n;j++){double hi=range(high,j-13,j,true),lo=range(low,j-13,j,false);raw[j]=hi>lo?100*(close[j]-lo)/(hi-lo):50;}k=sma(raw,3);d=sma(k,3);bb=new double[n];mid=new double[n];rvol=new double[n];ar=new double[n];Arrays.fill(bb,Double.NaN);Arrays.fill(mid,Double.NaN);Arrays.fill(rvol,Double.NaN);Arrays.fill(ar,Double.NaN);
    for(int j=19;j<n;j++){double mean=mean(close,j-19,j),sum=0;for(int h=j-19;h<=j;h++)sum+=(close[h]-mean)*(close[h]-mean);mid[j]=mean;bb[j]=mean>0?4*Math.sqrt(sum/20)/mean:Double.NaN;if(j>=20){double vm=mean(volume,j-20,j-1),am=mean(atr,j-20,j-1);rvol[j]=vm>0?volume[j]/vm:Double.NaN;ar[j]=am>0?atr[j]/am:Double.NaN;}}
+  }
+  private static double rsiValue(double g,double l){return l==0?(g==0?50:100):100-100/(1+g/l);}
+  private static double step(double prev,double val,int n){return prev+(val-prev)*(2.0/(n+1));}
+  private static double wild(double prev,double val,int n){return prev+(val-prev)/n;}
+  /** Replaces the one provisional candle without allocating or replaying historical arrays. */
+  void updateLast(Bar x){
+   if(i<20||b.get(i).t!=x.t)throw new IllegalArgumentException("not same live candle");b.set(i,x);int j=i,pr=j-1;
+   close[j]=x.c;high[j]=x.h;low[j]=x.l;volume[j]=x.v;
+   double tr=Math.max(x.h-x.l,Math.max(Math.abs(x.h-close[pr]),Math.abs(x.l-close[pr]))),up=x.h-high[pr],dn=low[pr]-x.l;
+   double gain=Math.max(0,x.c-close[pr]),loss=Math.max(0,close[pr]-x.c);
+   e7[j]=step(e7[pr],x.c,7);e20[j]=step(e20[pr],x.c,20);e50[j]=step(e50[pr],x.c,50);e99[j]=step(e99[pr],x.c,99);
+   fast[j]=step(fast[pr],x.c,12);slow[j]=step(slow[pr],x.c,26);dif[j]=fast[j]-slow[j];dea[j]=step(dea[pr],dif[j],9);hist[j]=dif[j]-dea[j];
+   atr[j]=wild(atr[pr],tr,14);pdm[j]=wild(pdm[pr],up>dn&&up>0?up:0,14);mdm[j]=wild(mdm[pr],dn>up&&dn>0?dn:0,14);
+   plus[j]=atr[j]>0?100*pdm[j]/atr[j]:0;minus[j]=atr[j]>0?100*mdm[j]/atr[j]:0;double dx=plus[j]+minus[j]>0?100*Math.abs(plus[j]-minus[j])/(plus[j]+minus[j]):0;adx[j]=wild(adx[pr],dx,14);
+   g6[j]=wild(g6[pr],gain,6);l6[j]=wild(l6[pr],loss,6);g14[j]=wild(g14[pr],gain,14);l14[j]=wild(l14[pr],loss,14);rsi6[j]=rsiValue(g6[j],l6[j]);rsi14[j]=rsiValue(g14[j],l14[j]);
+   double hi=range(high,j-13,j,true),lo=range(low,j-13,j,false);raw[j]=hi>lo?100*(close[j]-lo)/(hi-lo):50;k[j]=mean(raw,j-2,j);d[j]=mean(k,j-2,j);
+   double mean=mean(close,j-19,j),sum=0;for(int h=j-19;h<=j;h++)sum+=(close[h]-mean)*(close[h]-mean);mid[j]=mean;bb[j]=mean>0?4*Math.sqrt(sum/20)/mean:Double.NaN;
+   double vm=mean(volume,j-20,j-1),am=mean(atr,j-20,j-1);rvol[j]=vm>0?volume[j]/vm:Double.NaN;ar[j]=am>0?atr[j]/am:Double.NaN;
   }
   public double now(double[] x){return i<0?Double.NaN:x[i];}
   public double last(){return i<0?Double.NaN:b.get(i).c;}
@@ -67,12 +113,15 @@ public final class RadarCore {
  static boolean zeroCross(Frame f,double[]a,double level,int bars,int s){if(f.i<1||s*(a[f.i]-level)<=0)return false;for(int i=f.i;i>0&&i>f.i-bars;i--)if(s*(a[i]-level)>0&&s*(a[i-1]-level)<=0)return true;return false;}
  static boolean between(double x,double a,double b){return x>=a&&x<=b;}
  public static final class Market {
-  public final String sym;public final Series[] frames=new Series[TF.length];public long lastRx,lastEvent,lastEval,lastClosedEval;public double price=Double.NaN,change=Double.NaN,oi=Double.NaN,funding=Double.NaN;public long oiTime,fundTime;public boolean supported=false; public String status="초기화";public Eval preview,confirmed,immediate;public Frame[] shown;
+  public final String sym;public final Series[] frames=new Series[TF.length];public long lastRx,lastEvent,lastEval,lastClosedEval;public double price=Double.NaN,change=Double.NaN,oi=Double.NaN,funding=Double.NaN;public long oiTime,fundTime;public boolean supported=false; public String status="초기화";public Eval preview,confirmed,immediate;public Frame[] shown; public final Power106.Aggregator aggregator=new Power106.Aggregator();private long vwapRevision=-1,vwapDay=-1;private double vwapQ,vwapV;private boolean vwapStart;
   public Market(String s){sym=s;for(int i=0;i<TF.length;i++)frames[i]=new Series(TF[i]);}
   public Series frame(int tf){for(Series f:frames)if(f.tf==tf)return f;throw new IllegalArgumentException();}
   public boolean ready(long now){for(int i=0;i<4;i++)if(!frames[i].ready(now))return false;return supported;}
   public boolean fresh(long now,Settings s){return supported&&lastEvent>0&&now>=lastEvent&&now-lastEvent<=s.stale*1000L;}
-  public double vwap(boolean progress){List<Bar>a=frames[0].list(progress);if(a.isEmpty())return Double.NaN;long day=a.get(a.size()-1).t/86400000L*86400000L;double q=0,v=0;boolean start=false;for(Bar x:a)if(x.t>=day){start|=x.t==day;q+=x.q;v+=x.v;}return start&&v>0?q/v:Double.NaN;}
+  public double vwap(boolean progress){Series one=frames[0];Bar live=progress&&one.attached()?one.live:null;long last=live==null?one.last():live.t;if(last<0)return Double.NaN;long day=last/86400000L*86400000L;
+   if(vwapRevision!=one.revision()||vwapDay!=day){vwapQ=vwapV=0;vwapStart=false;for(Bar x:one.list(false))if(x.t>=day){vwapStart|=x.t==day;vwapQ+=x.q;vwapV+=x.v;}vwapRevision=one.revision();vwapDay=day;}
+   double q=vwapQ+(live==null?0:live.q),v=vwapV+(live==null?0:live.v);return (vwapStart||live!=null&&live.t==day)&&v>0?q/v:Double.NaN;
+  }
  }
  public static final class Eval {
   public final int[][] value=new int[2][20];public final double[][] actual=new double[2][20]; public final int[] score=new int[2],available=new int[2];public final double[] eta={Double.NaN,Double.NaN},distance={Double.NaN,Double.NaN},gap={Double.NaN,Double.NaN},weight={0,0},support={Double.NaN,Double.NaN},resist={Double.NaN,Double.NaN};
@@ -83,9 +132,9 @@ public final class RadarCore {
  }
  public static final class Channel implements Serializable{private static final long serialVersionUID=1;public double level=Double.NaN;public long expires,seedTime;}
  public static Eval evaluate(Market m,Settings s,boolean progress,long now,Channel[] channel,boolean update){
-  Frame[] f=new Frame[TF.length];for(int j=0;j<TF.length;j++)f[j]=progress?new Frame(m.frames[j].list(true)):m.frames[j].closedFrame();if(progress)m.shown=f;Eval e=new Eval(now,progress);
+  Frame[] f=new Frame[TF.length];for(int j=0;j<TF.length;j++)f[j]=progress&&j<4?m.frames[j].progressFrame():m.frames[j].closedFrame();if(progress)m.shown=f;Eval e=new Eval(now,progress);
   Frame a=f[0],b=f[1],c=f[2],d=f[3];if(a.i<99||b.i<99||c.i<99||d.i<99)return e;
-  Strategy103.Profile ap=s.profiles[0],bp=s.profiles[1],cp=s.profiles[2],dp=s.profiles[3];Strategy103.DSeries ds=new Strategy103.DSeries(a.b,dp);double vwap=m.vwap(progress);boolean oiReady=finite(m.oi)&&now>=m.oiTime&&now-m.oiTime<=12*MIN;
+  Strategy103.Profile ap=s.profiles[0],bp=s.profiles[1],cp=s.profiles[2],dp=s.profiles[3];Strategy103.DSeries ds=m.frame(1).dSeries(dp,progress);double vwap=m.vwap(progress);boolean oiReady=finite(m.oi)&&now>=m.oiTime&&now-m.oiTime<=12*MIN;
   for(int ix=0;ix<2;ix++){int z=ix==0?1:-1;double p=a.last(),atr=c.now(c.atr),atr3=b.now(b.atr),h=b.now(b.hist),signed=z*h,vel=b.i>=2?z*(h-b.hist[b.i-2])/2:Double.NaN;
    e.distance[ix]=atr>0?z*(p-c.now(c.e20))/atr:Double.NaN;e.gap[ix]=atr3>0?Math.abs(h)/atr3:Double.NaN;double eta=signed<0&&vel>0?-signed/vel*3:Double.NaN;e.eta[ix]=allRise(b,b.hist,2,z)&&finite(e.gap[ix])&&e.gap[ix]<=s.gap?eta:Double.NaN;
    boolean tend=z*(d.now(d.e20)-d.now(d.e99))>0; if(s.trendFilter&&(!tend||!rise(c,c.e20,3,z)))e.eta[ix]=Double.NaN;
