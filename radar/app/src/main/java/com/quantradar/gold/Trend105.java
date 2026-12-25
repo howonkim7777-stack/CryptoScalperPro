@@ -12,7 +12,7 @@ public final class Trend105 {
  public static final class Config implements Serializable {
   private static final long serialVersionUID=1;
   public boolean on=true,notify=true,prepare=false,near=false,fourHour=false,fiveAdx=false,immediate=true,immediateAlert=true,ce=false,bAdx=false,legacySound=false,strategyChannels=false,qMute=false;
-  public int votes=4,bars=8,filterTf=15,filterMask=31,sort=0;
+  public int votes=4,bars=8,filterTf=15,filterMask=31,sort=0,signalFilter=0,modelFilter=-2;
   public boolean descending=true;
   public double strongAdx=25,strongSlope=.25,emaNeutral=.10,slopeNeutral=.05,diNeutral=2;
  }
@@ -64,6 +64,6 @@ public final class Trend105 {
  }
  public static final class Change implements Serializable{
   private static final long serialVersionUID=1;
-  public long id,time,bar;public String symbol;public int direction,count,target;public boolean sent;public Change(){} 
+  public long id,time,bar;public String symbol;public int direction,count,target;public boolean sent;public Change(){}
  }
 }
