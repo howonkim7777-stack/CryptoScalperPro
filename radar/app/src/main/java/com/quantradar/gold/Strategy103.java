@@ -10,7 +10,7 @@ public final class Strategy103 {
   "기본 기준값 · 고정 참고용\n① 15분 EMA20/99 추세 확인\n② 3분 직전 20봉 채널 0.3 ATR 접근, MACD 개선, 거래량 1.5배\n③ 1분 확정종가 채널 돌파",
   "기본 기준값 · 고정 참고용\n① 15분 EMA20/99 및 5분 EMA20 3봉 기울기\n② 5분 EMA20 ±0.3 ATR 접근, EMA50 유지\n③ 3·1분 MACD 회복, 1분 EMA20 및 직전 고저 돌파",
   "기본 기준값 · 고정 참고용\n① 5분 EMA20/99 0.5 ATR 이내, 3봉 연속 수렴\n② 3분 MACD 0.10 ATR 접근, RSI14 50선 방향\n③ 3분 MACD 교차 및 1분 직전 고저 돌파",
-  "기본 기준값 · 고정 참고용\n① 1분 DIF/ATR ≤−0.7 LONG / ≥+0.7 SHORT\n② 같은 확정봉 RSI6 ≤20 / ≥75, EMA99 방향 이격 ≥5 ATR\n③ 기본 20분 안 첫 1분 골든/데드크로스"};
+  "기본 기준값 · 고정 참고용\n① 1분 DIF/ATR ≤−0.7 LONG / ≥+0.7 SHORT\n② 같은 실시간 1분 RSI6 ≤20 / ≥75, EMA99 방향 이격 ≥5 ATR\n③ D 즉시: 3조건 동시 충족 즉시 알림 (회복 미확인)\n기존 D1/D2 연구: 기본 20분 안 첫 1분 골든/데드크로스"};
  public static final int[] INDEPENDENT={6,7,8,12}, STRONG={9,10,11,13};
  public static int family(int model){for(int f=0;f<4;f++)if(INDEPENDENT[f]==model||STRONG[f]==model)return f;return -1;}
  public static final class Profile implements Serializable{

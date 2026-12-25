@@ -21,7 +21,7 @@ public final class RadarService extends Service {
  private static final String HEALTH_TAG="radar-health";private static final int HEALTH_ID=1;
  private volatile WebSocket socket;private volatile boolean alive;private long lastSocket,nextConnect,lastSave,startedElapsed;private int backoff=1;
  private final MonitorHealth health=new MonitorHealth();private boolean faultNotified;
- private final long[][] oldAt=new long[12][2];private final int[][] oldScore=new int[12][2];private final long[] evalClock=new long[12];private int repairIndex;
+ private final long[][] oldAt=new long[12][2];private final int[][] oldScore=new int[12][2];private final long[] evalClock=new long[12];private int repairIndex;private final long[] receivedEvent=new long[12],receivedWall=new long[12];
  public static void channels(Context c){
   NotificationManager n=c.getSystemService(NotificationManager.class);
   // Existing signal channel IDs and user-selected sounds remain intact.
@@ -30,6 +30,11 @@ public final class RadarService extends Service {
   monitor.setSound(null,null);monitor.enableVibration(false);monitor.enableLights(false);monitor.setShowBadge(false);monitor.setDescription("백그라운드 감시 유지용 · 소리 없음");n.createNotificationChannel(monitor);
   NotificationChannel common=new NotificationChannel(COMMON_SIGNAL,"레이더 공통 신호 알림음",NotificationManager.IMPORTANCE_HIGH);
   common.setDescription("준비·임박·확정·준비시간 부족·취소·청산 검토 공통 소리");n.createNotificationChannel(common);
+  String[] types={"prepare","near","confirm","late"};
+  for(String a:new String[]{"A","B","C","D","Q"})for(String phase:types)n.createNotificationChannel(new NotificationChannel("qr105_"+a+"_"+phase,a+" · "+phase,NotificationManager.IMPORTANCE_HIGH));
+  n.createNotificationChannel(new NotificationChannel("qr105_D_immediate","D 즉시 · 회복 미확인",NotificationManager.IMPORTANCE_HIGH));
+  n.createNotificationChannel(new NotificationChannel("qr105_T8","T8 추세전환 확정",NotificationManager.IMPORTANCE_HIGH));
+  n.createNotificationChannel(new NotificationChannel("qr105_T8_watch","T8 준비/임박",NotificationManager.IMPORTANCE_HIGH));
  }
  public static boolean commonSound(Context c){return c.getSharedPreferences("radar-notification",MODE_PRIVATE).getBoolean("common-signal",false);}
  public static void commonSound(Context c,boolean enabled){c.getSharedPreferences("radar-notification",MODE_PRIVATE).edit().putBoolean("common-signal",enabled).apply();}
@@ -57,14 +62,14 @@ public final class RadarService extends Service {
   PendingIntent pi=PendingIntent.getActivity(this,symbol+20,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   Notification.Builder b=new Notification.Builder(this,key).setSmallIcon(R.drawable.ic_status).setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(pi).setOngoing(permanent).setOnlyAlertOnce(permanent).setShowWhen(!permanent);
   if(permanent)b.setCategory(Notification.CATEGORY_SERVICE).setPriority(Notification.PRIORITY_LOW);
-  else b.setAutoCancel(true);
+  else {b.setAutoCancel(true);if(title.contains("LONG"))b.setColor(0xff43ec9e);else if(title.contains("SHORT"))b.setColor(0xffff6475);}
   return b.build();
  }
  private boolean post(String key,String title,String body,int i){
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return false;
   NotificationChannel ch=nm.getNotificationChannel(key);if(!nm.areNotificationsEnabled()||ch==null||ch.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
   boolean isHealth="fault".equals(key)||"restore".equals(key);
-  String actual=!isHealth&&commonSound(this)?COMMON_SIGNAL:key;
+  String actual=!isHealth&&!key.startsWith("qr105_")&&commonSound(this)?COMMON_SIGNAL:key;
   NotificationChannel chosen=nm.getNotificationChannel(actual);if(chosen==null||chosen.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
   try{Notification n=notification(actual,title,body,i,false);
    if(isHealth){nm.cancel(HEALTH_TAG,HEALTH_ID);nm.notify(HEALTH_TAG,HEALTH_ID,n);}
@@ -74,7 +79,46 @@ public final class RadarService extends Service {
  }
  private static String fmt(double a){return Double.isFinite(a)?String.format(Locale.US,"%.5f",a):"N/A";}
  private String msg(int i,int d,Eval e,int mask){return SYMBOLS[i]+" "+direction(d)+" | "+MainActivity.time(db.now())+" | "+fmt(db.market[i].price)+" | "+e.score[d]+"/"+e.available[d]+" "+models(mask)+" | 교차 예상 "+fmt(e.eta[d])+"분 | 이격 "+fmt(e.distance[d])+" ATR";}
- private void connect(){if(!alive)return;StringBuilder streams=new StringBuilder();for(String s:SYMBOLS)for(int tf:TF){if(streams.length()>0)streams.append('/');streams.append(s.toLowerCase(Locale.US)).append("@kline_").append(tf==60?"1h":tf+"m");}
+ private String trendText(int i){StringBuilder b=new StringBuilder();for(int t:Trend105.PERIODS){Trend105.Reading r=Trend105.latest(db.market[i],t,db.now(),db.d.settings);b.append(Trend105.tf(t)).append(" ").append(r==null?"N/A":Trend105.label(r.trend)+" ADX "+fmt(r.adx)).append(" · ");}return b.toString();}
+ private String risk(Eval e,int d){return (e.distance[d]>2?"추격 위험 · ":"")+(finite(e.actual[d][9])&&(d==0?e.actual[d][9]>70:e.actual[d][9]<30)?"RSI 과열 · ":"");}
+ private String conditions(Eval e,int d,int mask){StringBuilder b=new StringBuilder();for(int j=0;j<NAMES.length;j++)if(e.value[d][j]==1)b.append(NAMES[j]).append("=").append(fmt(e.actual[d][j])).append(" [").append(db.d.settings.threshold[j]).append("]; ");for(int f=0;f<4;f++)if((mask&(1<<Strategy103.INDEPENDENT[f]|1<<Strategy103.STRONG[f]))!=0)for(Strategy103.Condition c:e.related[d][f])if(c.state!=1)b.append("다음 ").append(c.name).append(" ").append(fmt(c.value)).append(" [").append(c.criterion).append("]; ");return b.toString();}
+ private String channelFor(int mask,String phase){if(!db.d.settings.radar.strategyChannels)return phase;for(int f=0;f<4;f++)if((mask&((1<<Strategy103.INDEPENDENT[f])|(1<<Strategy103.STRONG[f])))!=0)return "qr105_"+"ABCD".charAt(f)+"_"+phase;return "qr105_Q_"+phase;}
+ private void stampEvent(Event ev,int i,long sentAt){ev.exchangeEvent=receivedEvent[i];ev.receiveTime=receivedWall[i];ev.evaluationTime=ev.time;ev.notifyApiTime=sentAt;ev.trendSnapshot=trendText(i);}
+ private void updateTrend(int i,long now,boolean liveClosed){
+  Settings s=db.d.settings;Market m=db.market[i];if(!s.radar.on||!s.monitor[i]||!m.frame(60).ready(now))return;
+  Trend105.State state=db.d.trends[i];Frame f=m.frame(60).closedFrame();Frame h=m.frame(240).closedFrame();
+  long old=state.last;boolean dirty=false;
+  for(int k=99;k<=f.i;k++){long end=f.b.get(k).t+60*MIN;if(end<=state.last)continue;Trend105.Reading r=Trend105.read(f,k,s.radar);if(r==null)continue;
+   boolean higher=false;int hi=h.i;while(hi>=0&&h.b.get(hi).t+240*MIN>end)hi--;if(hi>99){Trend105.Reading x=Trend105.read(h,hi,s.radar),y=Trend105.read(h,hi-1,s.radar);higher=x!=null&&y!=null&&x.direction==r.direction&&y.direction==r.direction;}
+   int n=state.accept(end,r.direction,s.radar,higher);dirty=true;
+   if(n>0&&old>0){Trend105.Change c=new Trend105.Change();c.id=++db.d.seq;c.time=now;c.bar=end;c.symbol=m.sym;c.direction=r.direction;c.count=n;c.target=s.radar.bars;
+    boolean current=liveClosed&&k==f.i&&now>=end&&now-end<=30_000;
+    if(current&&s.notify[i]){boolean finalStage=n==s.radar.bars;boolean enabled=finalStage?s.radar.notify:n>=Math.max(1,(s.radar.bars*3+3)/4)?s.radar.near:s.radar.prepare;if(enabled)c.sent=post(finalStage?"qr105_T8":"qr105_T8_watch","[T8] "+m.sym+" "+Trend105.direction(r.direction)+" "+n+"/"+s.radar.bars,MainActivity.time(end)+" 확정봉 · "+(finalStage?"추세전환 확정":"전환 감시")+" · 미래 지속 보장 없음",i);}
+    db.d.trendEvents.add(c);
+   }
+  }if(dirty)db.save();
+ }
+ private void immediateD(int i,Market m,long event,long now,boolean closed){
+  Settings s=db.d.settings;if(!s.monitor[i]||!s.strategies||!s.profiles[3].on||!s.radar.immediate||!m.supported||!m.frame(1).ready(now)||stale(now,event,s.stale))return;
+  if(!closed&&(m.frame(1).live==null||m.frame(1).live.t!=now/MIN*MIN))return;
+  Eval e=Trend105.immediate(m,s,now);if(!finite(e.dDif)||!finite(e.dRsi)||!finite(e.dDist))return;m.immediate=e;
+  for(int d=0;d<2;d++){Trend105.Episode ep=db.d.immediate[i][d];boolean was=ep.active;if(!ep.update(e.prep[d][3],event,s.configVersion)){if(was&&!ep.active)db.save();continue;}
+   ep.id=++db.d.seq;Eval common=m.preview;Watch w=new Watch();w.version=s.configVersion;w.id=ep.id;
+   boolean eligible=s.notify[i]&&s.radar.immediateAlert;String title="[D 즉시] "+m.sym+" "+direction(d)+" · 회복 미확인";
+   boolean sent=eligible&&post("qr105_D_immediate",title,MainActivity.time(now)+" · "+fmt(m.price)+" · DIF/ATR "+fmt(e.dDif)+" / RSI "+fmt(e.dRsi)+" / EMA 이격 "+fmt(e.dDist)+" ATR · 진행봉 변경 가능 · "+trendText(i),i);
+   long sentAt=sent?db.now():0;
+   Event ev=db.modelEvent(i,d,12,"즉시",w,e,"3조건 동시 충족 · 회복 미확인 · 준비시간 적용 제외",now,eligible,sent,eligible?(sent?"발송 API 성공":"권한/채널/발송 실패"):"알림 OFF",ep.id);ev.models="D 즉시";ev.minLeadSeconds=0;ev.notifyTime=sentAt;
+   if(common!=null){ev.score=common.score[d];ev.available=common.available[d];StringBuilder snapshot=new StringBuilder("참고 공통 평가시각 "+common.time+"; ");for(int j=0;j<NAMES.length;j++)snapshot.append(NAMES[j]).append("=").append(common.actual[d][j]).append(" [").append(s.threshold[j]).append("] ").append(common.value[d][j]).append("; ");ev.indicatorSnapshot=snapshot.toString();}
+   stampEvent(ev,i,sentAt);
+   boolean exists=false;for(Virtual v:db.d.virtual)if(!v.done()&&v.symbol.equals(m.sym)&&v.model.equals("D 즉시")&&v.configVersion==s.configVersion)exists=true;
+   if(!exists)db.d.virtual.add(new Virtual(ev.id,m.sym,"D 즉시",d==0?1:-1,(now/MIN+1)*MIN,s));
+   db.save();
+  }
+ }
+ private void reaction(int i,Bar b){Market m=db.market[i];long end=b.t+MIN;int[] times={1,3,5,15,30,60,120};for(int j=db.d.events.size()-1;j>=0;j--){Event e=db.d.events.get(j);if(end-e.time>121*MIN)break;if(!m.sym.equals(e.symbol)||e.price<=0||!finite(e.price)||b.t<(e.time/MIN+1)*MIN||b.t<=e.reactionLast)continue;
+   if(e.reactionLast>0&&b.t!=e.reactionLast+MIN){e.reactionLast=Long.MAX_VALUE;continue;}e.reactionLast=b.t;int z=e.dir==0?1:-1;e.reactionMfe=Math.max(e.reactionMfe,100*z*((z>0?b.h:b.l)/e.price-1));e.reactionMae=Math.min(e.reactionMae,100*z*((z>0?b.l:b.h)/e.price-1));for(int k=0;k<times.length;k++)if(end>=(e.time/MIN+1+times[k])*MIN&&(e.reactionMask&(1<<k))==0){e.reaction[k]=100*z*(b.c/e.price-1);e.reactionMask|=1<<k;}}
+ }
+ private void connect(){if(!alive)return;StringBuilder streams=new StringBuilder();for(String s:SYMBOLS)for(int tf:TF){if(streams.length()>0)streams.append('/');streams.append(s.toLowerCase(Locale.US)).append("@kline_").append(Trend105.tf(tf));}
   socket=http.newWebSocket(new Request.Builder().url("wss://fstream.binance.com/market/stream?streams="+streams).build(),new WebSocketListener(){
    @Override public void onOpen(WebSocket w,Response r){if(!alive||w!=socket)return;synchronized(db){lastSocket=System.currentTimeMillis();backoff=1;db.network="시세 연결 · 누락봉 확인";}}
    @Override public void onMessage(WebSocket w,String txt){if(!alive||w!=socket)return;try{handle(new JSONObject(txt).getJSONObject("data"));}catch(Exception ignored){}}
@@ -99,9 +143,9 @@ public final class RadarService extends Service {
   for(Virtual v:db.d.virtual)if(v.entryTime==0&&!v.done()&&now-v.signal>90_000)v.status="취소";
   if(wall-lastSave>=10000){lastSave=wall;db.save();}
  }}
- private void handle(JSONObject j)throws Exception {long event=j.getLong("E");JSONObject k=j.getJSONObject("k");int i=Arrays.asList(SYMBOLS).indexOf(k.getString("s"));if(i<0)return;String tf=k.getString("i");int n=tf.equals("1h")?60:Integer.parseInt(tf.substring(0,tf.length()-1));Bar b=new Bar(k.getLong("t"),k.getDouble("o"),k.getDouble("h"),k.getDouble("l"),k.getDouble("c"),k.getDouble("v"),k.getDouble("q"));boolean closed=k.getBoolean("x");
-  synchronized(db){Settings s=db.d.settings;Market m=db.market[i];long now=db.now();if(Math.abs(event-now)>s.stale*1000L||!b.valid())return;lastSocket=System.currentTimeMillis();db.received=lastSocket;m.lastRx=lastSocket;m.lastEvent=Math.max(m.lastEvent,event);if(!m.frame(n).put(b,closed))return;if(n==1){m.price=b.c;for(Virtual v:db.d.virtual)if(v.symbol.equals(m.sym)){if(!closed)v.open(b,now,m.fresh(now,s)&&m.ready(now));else v.closeBar(b,m.fresh(now,s));}}
-   if(!s.monitor[i]||!m.ready(now)||!m.fresh(now,s))return;
+ private void handle(JSONObject j)throws Exception {long event=j.getLong("E");JSONObject k=j.getJSONObject("k");int i=Arrays.asList(SYMBOLS).indexOf(k.getString("s"));if(i<0)return;String tf=k.getString("i");int n=Integer.parseInt(tf.substring(0,tf.length()-1))*(tf.endsWith("h")?60:1);Bar b=new Bar(k.getLong("t"),k.getDouble("o"),k.getDouble("h"),k.getDouble("l"),k.getDouble("c"),k.getDouble("v"),k.getDouble("q"));boolean closed=k.getBoolean("x");
+  synchronized(db){Settings s=db.d.settings;Market m=db.market[i];long now=db.now();if(Math.abs(event-now)>s.stale*1000L||!b.valid())return;lastSocket=System.currentTimeMillis();db.received=lastSocket;m.lastRx=lastSocket;m.lastEvent=Math.max(m.lastEvent,event);if(event<m.frame(n).lastEvent)return;if(!m.frame(n).put(b,closed))return;m.frame(n).lastEvent=event;receivedEvent[i]=event;receivedWall[i]=now;if(n==60&&closed)updateTrend(i,now,true);if(n==1){m.price=b.c;for(Virtual v:db.d.virtual)if(v.symbol.equals(m.sym)){if(!closed)v.open(b,now,m.fresh(now,s)&&m.frame(1).ready(now));else v.closeBar(b,m.fresh(now,s));}if(closed)reaction(i,b);immediateD(i,m,event,now,closed);}
+   if(n==60&&!closed)updateTrend(i,now,false);if(!s.monitor[i]||!m.ready(now)||!m.fresh(now,s))return;
    long end=now/MIN*MIN;
    if(m.lastClosedEval!=end){m.lastClosedEval=end;Eval c=evaluate(m,s,false,end,db.d.channels[i],false);m.confirmed=c;
     boolean contiguous=db.d.lastBoundary[i]==end-MIN&&db.d.evaluatedVersion[i]==s.configVersion;db.d.lastBoundary[i]=end;db.d.evaluatedVersion[i]=s.configVersion;
@@ -109,7 +153,7 @@ public final class RadarService extends Service {
      if(contiguous&&now-end<=30_000){delta|=closedD(i,d,c,end,now);if(delta!=0)confirm103(i,d,c,delta,end,now);}else{for(int model:new int[]{12,13})db.d.modelWatches[i][d][model].previous=c.prep[d][3];}
     }
    }
-   if(now-evalClock[i]>=1500){evalClock[i]=now;Eval e=evaluate(m,s,true,now,db.d.channels[i],true);m.preview=e;for(int d=0;d<2;d++)preview103(i,d,e,now);exits(i,m,e);}
+   if(now-evalClock[i]>=950){evalClock[i]=now;Eval e=evaluate(m,s,true,now,db.d.channels[i],true);m.preview=e;for(int d=0;d<2;d++)preview103(i,d,e,now);exits(i,m,e);}
   }
  }
  private Watch watch(int i,int d,int k){return db.d.modelWatches[i][d][k];}
@@ -119,6 +163,8 @@ public final class RadarService extends Service {
   if(stage.equals("준비")&&!s.prepareAlert||stage.equals("임박")&&!s.nearAlert||stage.equals("확정")&&!s.confirmAlert)return "알림 유형 OFF";
   if(f>=0){Strategy103.Profile p=s.profiles[f];if(stage.equals("준비")&&!p.prepare||stage.equals("임박")&&!p.near||stage.equals("확정")&&!p.confirm)return "전략 알림 OFF";}
   if(!priority&& !stage.equals("확정"))return "복합 알림 필터";
+  if(k>=12&&!s.radar.legacySound)return "D 회복 연구 전용";
+  if(k<6&&s.radar.qMute)return "Q 연구 전용";
   if(k<6&&stage.equals("확정")&&score<s.confirm)return "Q 확정 알림점수 미달";
   return "";
  }
@@ -134,13 +180,13 @@ public final class RadarService extends Service {
    String key=phase==0?"prepare":phase==1?"near":"confirm";boolean allLead=true;
    StringBuilder details=new StringBuilder();for(int k:elig){Watch w=watch(i,d,k);if(phase==2){boolean lead=w.prepared(now,s.minLead);allLead&=lead;details.append(" ").append(MODELS[k]).append(":").append(w.posted>0?(now-w.posted)/1000+"초":"미발송");}}
    if(phase==2&&!allLead)key="late";String title=phase==0?"진입 준비":phase==1?"진입 임박":allLead?"진입 확정 · 준비시간 확보":"진입 확정 · 일부 준비시간 부족";
-   sent=post(key,title,msg(i,d,e,mask(elig))+details,i);if(sent){sentAt=db.now();db.d.alertTimes[i][d][phase]=now;}
+   sent=post(channelFor(mask(elig),key),"["+models(mask(elig))+"] "+SYMBOLS[i]+" "+direction(d)+" · "+title,msg(i,d,e,mask(elig))+details+" · "+risk(e,d)+trendText(i)+" | 진입시각 예측 불가 · "+conditions(e,d,mask(elig)),i);if(sent){sentAt=db.now();db.d.alertTimes[i][d][phase]=now;}
   }
   for(int k:items){Watch w=watch(i,d,k);boolean eligible=elig.contains(k),ok=eligible&&sent;
    if(phase==0&&ok)w.posted=sentAt;
    String reason=eligible?(cooldown?"반복 제한":ok?"발송 API 성공":"권한/채널/발송 실패"):reasons[k];
    String note=phase==2?(w.prepared(now,s.minLead)?"준비시간 확보":"준비시간 부족"):phase==0?"준비조건 충족":"진행봉 수렴";
-   Event ev=db.modelEvent(i,d,k,stage,w,e,note,now,eligible,ok,reason,group);if(ok)ev.notifyTime=sentAt;
+   Event ev=db.modelEvent(i,d,k,stage,w,e,note,now,eligible,ok,reason,group);if(ok)ev.notifyTime=sentAt;stampEvent(ev,i,ok?sentAt:0);
    if(phase==2){
     // Simulation profiles are separate from real orders, and retain settings version.
     boolean exists=false;for(Virtual v:db.d.virtual)if(!v.done()&&v.symbol.equals(SYMBOLS[i])&&v.model.equals(MODELS[k])&&v.configVersion==s.configVersion&&v.lev==s.lev&&v.tp==s.tp&&v.sl==s.sl&&v.hold==s.hold&&v.margin==s.margin&&v.fee==s.fee&&v.slip==s.slip){exists=true;break;}
@@ -176,16 +222,16 @@ public final class RadarService extends Service {
    }
    w.previous=candidate;
   }
-  sendBatch(i,d,e,prep,"준비",now,priority,0);sendBatch(i,d,e,near,"임박",now,priority,0);
+  if(!prep.isEmpty()&&!near.isEmpty()){for(int k:near){Watch w=watch(i,d,k);w.near=false;w.stage="준비";}near.clear();}sendBatch(i,d,e,prep,"준비",now,priority,0);sendBatch(i,d,e,near,"임박",now,priority,0);
  }
- private void cancel103(int i,int d,int k,Eval e,String note,long now){Watch w=watch(i,d,k);if(!w.active())return;boolean eligible=db.d.settings.cancelAlert&&db.d.settings.notify[i]&&db.d.settings.modelAlerts[k];boolean sent=false;long prior=db.d.alertTimes[i][d][3];if(eligible&&(prior==0||now-prior>=db.d.settings.cool*MIN)){sent=post("cancel",SYMBOLS[i]+" "+direction(d)+" "+MODELS[k],note,i);if(sent)db.d.alertTimes[i][d][3]=now;}db.modelEvent(i,d,k,note.contains("만료")?"만료":"취소",w,e,note,now,eligible,sent,eligible?(sent?"발송":"반복 제한/채널"):"연구 상태",0);w.lastStage=note;w.lastTime=now;w.reset("감시");db.save();}
+ private void cancel103(int i,int d,int k,Eval e,String note,long now){Watch w=watch(i,d,k);if(!w.active())return;boolean eligible=w.posted>0&&db.d.settings.cancelAlert&&db.d.settings.notify[i]&&db.d.settings.modelAlerts[k]&&(k<12||db.d.settings.radar.legacySound);boolean sent=false;long prior=db.d.alertTimes[i][d][3];if(eligible&&(prior==0||now-prior>=db.d.settings.cool*MIN)){sent=post("cancel",SYMBOLS[i]+" "+direction(d)+" "+MODELS[k],note,i);if(sent)db.d.alertTimes[i][d][3]=now;}db.modelEvent(i,d,k,note.contains("만료")?"만료":"취소",w,e,note,now,eligible,sent,eligible?(sent?"발송":"반복 제한/채널"):"연구 상태",0);w.lastStage=note;w.lastTime=now;w.reset("감시");db.save();}
  private void confirm103(int i,int d,Eval e,int mask,long end,long now){ArrayList<Integer>a=new ArrayList<>();for(int k=0;k<MODELS.length;k++)if((mask&(1<<k))!=0)a.add(k);sendBatch(i,d,e,a,"확정",now,true,end);}
  private void exits(int i,Market m,Eval e){Settings s=db.d.settings;if(!s.exitAlert||!s.notify[i])return;for(Trade t:db.d.trades)if(!t.closed&&t.symbol.equals(m.sym)&&t.entry>0){double roe=100*t.dir*(m.price/t.entry-1)*t.lev;int d=t.dir>0?0:1;String why="";if(roe>=t.tp&&!t.alertTp){t.alertTp=true;why="목표 ROE";}else if(roe<=-t.sl&&!t.alertSl){t.alertSl=true;why="손절 검토";}else if(!t.alertWeak&&((s.exitMacd&&e.value[1-d][5]==1)||(s.exitRsi&&e.value[1-d][9]==1)||(s.exitDi&&e.value[1-d][12]==1)||(s.exitEma&&e.distance[d]<0)||(s.exitVolume&&e.actual[d][14]<0.5))){t.alertWeak=true;why="지표 약화";}if(!why.isEmpty()){post("exit",m.sym+" "+why,"추정 ROE "+fmt(roe)+"% · 실제 주문 없음",i);db.save();}}}
  private JSONArray array(String path)throws Exception {return new JSONArray(get(path));}
  private String get(String path)throws Exception {if(!path.startsWith("/fapi/v1/klines?")&&!path.equals("/fapi/v1/exchangeInfo")&&!path.equals("/fapi/v1/time")&&!path.startsWith("/futures/data/openInterestHist?")&&!path.startsWith("/fapi/v1/ticker/24hr?"))throw new SecurityException("public paths only");try(Response r=http.newCall(new Request.Builder().url("https://fapi.binance.com"+path).get().build()).execute()){if(!r.isSuccessful()||r.body()==null)throw new java.io.IOException("HTTP "+r.code());return r.body().string();}}
  private void repair(){try{if(repairIndex==0){JSONObject tm=new JSONObject(get("/fapi/v1/time"));long offset=tm.getLong("serverTime")-System.currentTimeMillis();JSONObject ex=new JSONObject(get("/fapi/v1/exchangeInfo"));JSONArray a=ex.getJSONArray("symbols");synchronized(db){db.serverOffset=offset;for(Market m:db.market)m.supported=false;for(int j=0;j<a.length();j++){JSONObject z=a.getJSONObject(j);int n=Arrays.asList(SYMBOLS).indexOf(z.getString("symbol"));if(n>=0)db.market[n].supported="TRADING".equals(z.optString("status"))&&"PERPETUAL".equals(z.optString("contractType"))&&"USDT".equals(z.optString("quoteAsset"));}}}
   int i=repairIndex%12;Market m=db.market[i];boolean enabled; synchronized(db){enabled=db.d.settings.monitor[i]&&m.supported;if(m.supported)for(Virtual v:db.d.virtual)if(v.symbol.equals(m.sym)&&!v.done()){enabled=true;break;}}if(enabled){
-   for(int n:TF){if(!alive)return;boolean need;synchronized(db){need=!m.frame(n).ready(db.now());}if(!need)continue;int limit=n==1?1500:500;JSONArray a=array("/fapi/v1/klines?symbol="+m.sym+"&interval="+(n==60?"1h":n+"m")+"&limit="+limit);synchronized(db){long now=db.now();for(int j=0;j<a.length();j++){JSONArray k=a.getJSONArray(j);if(k.getLong(6)>=now)continue;m.frame(n).put(new Bar(k.getLong(0),k.getDouble(1),k.getDouble(2),k.getDouble(3),k.getDouble(4),k.getDouble(5),k.getDouble(7)),true);}}}
+   for(int n:TF){if(!alive)return;boolean need;synchronized(db){need=!m.frame(n).ready(db.now());}if(!need)continue;int limit=n==1?1500:500;JSONArray a=array("/fapi/v1/klines?symbol="+m.sym+"&interval="+(Trend105.tf(n))+"&limit="+limit);synchronized(db){long now=db.now();for(int j=0;j<a.length();j++){JSONArray k=a.getJSONArray(j);if(k.getLong(6)>=now)continue;m.frame(n).put(new Bar(k.getLong(0),k.getDouble(1),k.getDouble(2),k.getDouble(3),k.getDouble(4),k.getDouble(5),k.getDouble(7)),true);}if(n==60)updateTrend(i,now,false);}}
    try{JSONObject ticker=new JSONObject(get("/fapi/v1/ticker/24hr?symbol="+m.sym));synchronized(db){m.change=ticker.getDouble("priceChangePercent");}}catch(Exception ignored){}
    if(db.d.settings.enabled[19])try{JSONArray a=array("/futures/data/openInterestHist?symbol="+m.sym+"&period=5m&limit=2");if(a.length()==2){JSONObject p=a.getJSONObject(0),q=a.getJSONObject(1);double oi=100*(q.getDouble("sumOpenInterest")/p.getDouble("sumOpenInterest")-1);synchronized(db){m.oi=oi;m.oiTime=q.getLong("timestamp");}}}catch(Exception ignored){}
   }
