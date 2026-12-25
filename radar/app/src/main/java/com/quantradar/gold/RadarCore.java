@@ -30,7 +30,7 @@ public final class RadarCore {
   public Bar at(long t){return closed.get(t);}
   static boolean same(Bar a,Bar b){return a!=null&&b!=null&&a.t==b.t&&a.o==b.o&&a.h==b.h&&a.l==b.l&&a.c==b.c&&a.v==b.v&&a.q==b.q;}
   public boolean put(Bar b,boolean isClosed){if(!b.valid()||b.t%(tf*MIN)!=0)return false;
-   if(isClosed){if(!same(closed.get(b.t),b)){cache=null;revision++;closed.put(b.t,b);while(closed.size()>(tf==1?1600:500))closed.pollFirstEntry();}if(live!=null&&live.t<=b.t)live=null;return true;}
+   if(isClosed){if(closed.size()>=(tf==1?1600:500)&&b.t<first())return false;if(!same(closed.get(b.t),b)){cache=null;revision++;closed.put(b.t,b);while(closed.size()>(tf==1?1600:500))closed.pollFirstEntry();}if(live!=null&&live.t<=b.t)live=null;return true;}
    if((closed.isEmpty()||b.t>closed.lastKey())&&(live==null||b.t>=live.t)){live=b;return true;}return false;
   }
   public boolean attached(){return live!=null&&(closed.isEmpty()||live.t==last()+tf*MIN);}
@@ -54,6 +54,15 @@ public final class RadarCore {
   // Unique aligned TreeMap keys: matching span + count is equivalent to scanning every bar.
   public boolean contiguous(){return !closed.isEmpty()&&(last()-first())/(tf*MIN)+1==closed.size();}
   public boolean ready(long now){long expected=now/(tf*MIN)*(tf*MIN)-tf*MIN;return closed.size()>=120&&last()==expected&&contiguous();}
+  /** If the old gap is outside the exchange's complete recently downloaded window,
+   * discard only the obsolete candle prefix (never user records). Avoid endless full history downloads. */
+  public void installRepair(List<Bar> bars){
+   for(Bar b:bars)put(b,true);
+   if(contiguous()||bars.size()<120)return;
+   boolean valid=true;long t=bars.get(0).t;for(Bar b:bars){if(!b.valid()||b.t!=t){valid=false;break;}t+=tf*MIN;}
+   if(!valid)return;long from=bars.get(0).t;NavigableMap<Long,Bar> tail=closed.tailMap(from,true);
+   if(tail.size()>=120&&(tail.lastKey()-tail.firstKey())/(tf*MIN)+1==tail.size()&&!closed.headMap(from,false).isEmpty()){closed.headMap(from,false).clear();cache=null;revision++;}
+  }
   public int repairLimit(long now){int cap=tf==1?1500:500;if(size()<120||!contiguous())return cap;long expected=now/(tf*MIN)*(tf*MIN)-tf*MIN;return (int)Math.min(cap,Math.max(3,(expected-last())/(tf*MIN)+2));}
   public List<Bar> list(boolean progress){ArrayList<Bar> a=new ArrayList<>(closed.values());if(progress&&attached())a.add(live);return a;}
  }
