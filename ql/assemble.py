@@ -49,6 +49,11 @@ for mod,pkg,service,alert in [('sp','com.quantlab.sp','AnalysisService','TradeAl
                 s=s.replace('globalReady=all&&server>0;pulse();','if(stop)break;globalReady=all&&server>0;pulse();')
             # CL would otherwise create another persistent notification.
             s=s.replace('if(Alerts.permitted(this))getSystemService(NotificationManager.class).notify(Alerts.STATUS_ID,Alerts.status(this,e.status));','')
+        # Record closed trade metadata only; never change entry/exit decisions.
+        if mod in ('sp','sb') and f.stem=='AnalysisService':
+            anchor='t.put("roe",net/margin);'
+            assert s.count(anchor)==1,(mod,'trade metadata hook')
+            s=s.replace(anchor,anchor+'t.put("margin",margin);t.put("entryLeverage",p.optInt("entryLeverage",0));')
         if f.stem==alert:
             s=re.sub(r'getNotificationChannel\(([^)]+)\)',rf'getNotificationChannel("{mod}_"+\1)',s)
             s=re.sub(r'new NotificationChannel\(([^,]+),([^,]+),',rf'new NotificationChannel("{mod}_"+\1,"{mod.upper()} · "+\2,',s)
@@ -103,7 +108,7 @@ for m, p, classes in [('sp','com.quantlab.sp',['Ema2099']),('sb','com.quantlab.s
 android {
  namespace 'com.quantlab.paper'
  compileSdk 35
- defaultConfig { applicationId 'com.quantlab.tradinglab.paper'; minSdk 26; targetSdk 35; versionCode 101; versionName '1.0.101' }
+ defaultConfig { applicationId 'com.quantlab.tradinglab.paper'; minSdk 26; targetSdk 35; versionCode 102; versionName '1.0.102' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 """)

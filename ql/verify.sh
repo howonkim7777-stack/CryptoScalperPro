@@ -44,3 +44,6 @@ for mod in sp sb cl; do
 done
 javac -d "$temp/quiet" "$gen/app/src/main/java/com/quantlab/paper/MarketHub.java" ql/MarketHubTest.java
 java -cp "$temp/quiet" com.quantlab.paper.MarketHubTest
+
+javac -d "$temp/quiet" "$gen/app/src/main/java/com/quantlab/paper/PerformanceStats.java" ql/PerformanceStatsTest.java
+java -cp "$temp/quiet" com.quantlab.paper.PerformanceStatsTest
