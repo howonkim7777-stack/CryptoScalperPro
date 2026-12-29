@@ -8,15 +8,15 @@ import static com.quantradar.gold.RadarCore.*;
 public final class RadarStore {
  private static RadarStore instance;
  public static synchronized RadarStore get(Context c){if(instance==null)instance=new RadarStore(c.getApplicationContext());return instance;}
- public final Market[] market=new Market[12];public final AtomicFile file;public Data d;public String diskError="",network="대기";public long started,received,serverOffset;public int reconnects;public boolean online,monitorActive;public volatile boolean uiVisible;public long packets,previews,confirmedEvals,dChecks,restCalls,diskWrites,cpuStart;public boolean dirty;
+ public final Market[] market=new Market[12];public final AtomicFile file;public Data d;public String diskError="",network="대기";public long started,received,serverOffset;public int reconnects;public boolean online,monitorActive;public volatile boolean uiVisible;public long packets,previews,confirmedEvals,dChecks,restCalls,diskWrites,cpuStart;public boolean dirty;public int subscribedMask;public final boolean[] exitTrack=new boolean[12],studyTrack=new boolean[12];
  private RadarStore(Context c){file=new AtomicFile(new File(c.getFilesDir(),"radar-v1.dat"));d=new Data();if(file.getBaseFile().exists())try(ObjectInputStream in=new ObjectInputStream(file.openRead())){d=(Data)in.readObject();if(d.modelWatches==null){File pre=new File(c.getFilesDir(),"radar-v1-pre103.dat");if(!pre.exists()){try(InputStream src=file.openRead();FileOutputStream out=new FileOutputStream(pre)){byte[] b=new byte[8192];int n;while((n=src.read(b))!=-1)out.write(b,0,n);out.getFD().sync();}catch(IOException e){pre.delete();throw e;}}}d.migrate();}catch(Exception e){diskError="저장 파일 읽기 실패: "+e.getClass().getSimpleName();}for(int i=0;i<12;i++)market[i]=new Market(SYMBOLS[i]);}
  public synchronized boolean save(){if(!diskError.isEmpty())return false;FileOutputStream f=null;try{f=file.startWrite();ObjectOutputStream o=new ObjectOutputStream(f);o.writeObject(d);o.flush();file.finishWrite(f);dirty=false;diskWrites++;return true;}catch(Exception e){if(f!=null)file.failWrite(f);diskError="저장 실패: "+e.getClass().getSimpleName();return false;}}
  public long now(){return System.currentTimeMillis()+serverOffset;}
  public static final class Data implements Serializable {
   private static final long serialVersionUID=1L;
-  public Settings settings=new Settings();public Trend105.State[] trends;public Trend105.Episode[][] immediate;public ArrayList<Trend105.Change> trendEvents;public Watch[][] watches=new Watch[12][2];public Channel[][] channels=new Channel[12][2];public int[][] masks=new int[12][2];public long[] lastBoundary=new long[12];public Watch[][][] modelWatches;public long[][][] alertTimes;public long[] evaluatedVersion;public long seq=0;public ArrayList<Event> events=new ArrayList<>();public ArrayList<Virtual> virtual=new ArrayList<>();public ArrayList<Trade> trades=new ArrayList<>();public ArrayList<Asset> assets=new ArrayList<>();
+  public Power107.Config upgrade;public Settings settings=new Settings();public Trend105.State[] trends;public Trend105.Episode[][] immediate;public ArrayList<Trend105.Change> trendEvents;public Watch[][] watches=new Watch[12][2];public Channel[][] channels=new Channel[12][2];public int[][] masks=new int[12][2];public long[] lastBoundary=new long[12];public Watch[][][] modelWatches;public long[][][] alertTimes;public long[] evaluatedVersion;public long seq=0;public ArrayList<Event> events=new ArrayList<>();public ArrayList<Virtual> virtual=new ArrayList<>();public ArrayList<Trade> trades=new ArrayList<>();public ArrayList<Asset> assets=new ArrayList<>();
   Data(){for(int i=0;i<12;i++)for(int j=0;j<2;j++){watches[i][j]=new Watch();channels[i][j]=new Channel();}migrate();}
-  public void migrate(){Strategy103.normalize(settings);if(settings.radar==null)settings.radar=new Trend105.Config();
+  public void migrate(){Strategy103.normalize(settings);if(upgrade==null){upgrade=new Power107.Config();upgrade.bLegacy=settings.profiles[1].approach;upgrade.previousMonitor=settings.monitor.clone();}if(settings.radar==null)settings.radar=new Trend105.Config();
    if(trends==null){trends=new Trend105.State[12];for(int i=0;i<12;i++)trends[i]=new Trend105.State();}
    if(immediate==null){immediate=new Trend105.Episode[12][2];for(int i=0;i<12;i++)for(int j=0;j<2;j++)immediate[i][j]=new Trend105.Episode();}
    if(trendEvents==null)trendEvents=new ArrayList<>();
@@ -26,6 +26,14 @@ public final class RadarStore {
    // #102 shared watches/channels/history are retained verbatim. A shared old preparation has no reliable per-model identity; never give the new model inherited notification lead.
   }
  }
+ public void updateGuard(long now){
+  Power107.Guard g=d.upgrade.guard;g.roll(now);int n=0,consecutive=0;double pnl=0;long loss=0;
+  ArrayList<Trade> closed=new ArrayList<>();for(Trade t:d.trades){if(Power107.day(t.entryTime)==g.currentDay)n++;if(t.closed&&t.exitTime>0&&Power107.day(t.exitTime)==g.currentDay){closed.add(t);pnl+=t.realized-t.fee+t.funding;}}
+  closed.sort(Comparator.comparingLong(t->t.exitTime));for(Trade t:closed){if(t.realized-t.fee+t.funding<0){consecutive++;loss=Math.max(loss,t.exitTime);}else consecutive=0;}
+  g.update(now,n,pnl,consecutive,loss);
+ }
+ public void changeMonitor(int i,boolean on){if(d.settings.monitor[i]==on)return;d.settings.monitor[i]=on;d.upgrade.monitor(i,on);d.lastBoundary[i]=0;market[i].lastClosedEval=0;market[i].preview=null;market[i].immediate=null;if(on)market[i].lastEvent=0;save();}
+ public void guardAudit(String note){Watch w=new Watch();Event e=new Event(++d.seq,System.currentTimeMillis(),"GUARD",0,"보호",w,null,0,0,note);e.models="GUARD";e.legacy=false;e.modelVersion=d.settings.configVersion;d.events.add(e);dirty=true;}
  public static final class Event implements Serializable {
   private static final long serialVersionUID=1L;
   public long id,time,posted,prepare,lead;public String symbol,stage,note,models;public int dir,score,available;public double price,eta;public long modelVersion,group,prepId,detectLead=-1,notifyTime;public int minLeadSeconds,criterion;public boolean alertEligible,alertSent,legacy=true;public String alertReason="",prepSnapshot="",snapshot="",indicatorSnapshot="",trendSnapshot="";public long exchangeEvent,receiveTime,evaluationTime,notifyApiTime;public double[] reaction=new double[7];public int reactionMask;public long reactionLast;public double reactionMfe,reactionMae;
