@@ -41,7 +41,7 @@ public final class RadarStore {
  }
  public static final class Trade implements Serializable {
   private static final long serialVersionUID=1L;
-  public long id,entryTime,exitTime,signal;public String symbol="",note="";public int dir=1,lev=2;public double entry,exit,margin,qty,tp=2.5,sl=2.5,fee,funding,realized;public boolean closed,alertTp,alertSl,alertWeak,alertTrail;public double peakPrice;
+  public long id,entryTime,exitTime,signal;public String symbol="",note="";public int dir=1,lev=2,guardCheck;public double entry,exit,margin,qty,tp=2.5,sl=2.5,fee,funding,realized;public boolean closed,alertTp,alertSl,alertWeak,alertTrail;public double peakPrice;
  }
  public static final class Asset implements Serializable {
   private static final long serialVersionUID=1L;
