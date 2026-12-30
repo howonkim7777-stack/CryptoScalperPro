@@ -14,9 +14,10 @@ public final class RadarStore {
  public long now(){return System.currentTimeMillis()+serverOffset;}
  public static final class Data implements Serializable {
   private static final long serialVersionUID=1L;
-  public Power107.Config upgrade;public Settings settings=new Settings();public Trend105.State[] trends;public Trend105.Episode[][] immediate;public ArrayList<Trend105.Change> trendEvents;public Watch[][] watches=new Watch[12][2];public Channel[][] channels=new Channel[12][2];public int[][] masks=new int[12][2];public long[] lastBoundary=new long[12];public Watch[][][] modelWatches;public long[][][] alertTimes;public long[] evaluatedVersion;public long seq=0;public ArrayList<Event> events=new ArrayList<>();public ArrayList<Virtual> virtual=new ArrayList<>();public ArrayList<Trade> trades=new ArrayList<>();public ArrayList<Asset> assets=new ArrayList<>();
+  public Ledger108.Config ledger;public Power107.Config upgrade;public Settings settings=new Settings();public Trend105.State[] trends;public Trend105.Episode[][] immediate;public ArrayList<Trend105.Change> trendEvents;public Watch[][] watches=new Watch[12][2];public Channel[][] channels=new Channel[12][2];public int[][] masks=new int[12][2];public long[] lastBoundary=new long[12];public Watch[][][] modelWatches;public long[][][] alertTimes;public long[] evaluatedVersion;public long seq=0;public ArrayList<Event> events=new ArrayList<>();public ArrayList<Virtual> virtual=new ArrayList<>();public ArrayList<Trade> trades=new ArrayList<>();public ArrayList<Asset> assets=new ArrayList<>();
   Data(){for(int i=0;i<12;i++)for(int j=0;j<2;j++){watches[i][j]=new Watch();channels[i][j]=new Channel();}migrate();}
   public void migrate(){Strategy103.normalize(settings);if(upgrade==null){upgrade=new Power107.Config();upgrade.bLegacy=settings.profiles[1].approach;upgrade.previousMonitor=settings.monitor.clone();}if(settings.radar==null)settings.radar=new Trend105.Config();
+   if(ledger==null){ledger=new Ledger108.Config();upgrade.guard.migrate108();}
    if(trends==null){trends=new Trend105.State[12];for(int i=0;i<12;i++)trends[i]=new Trend105.State();}
    if(immediate==null){immediate=new Trend105.Episode[12][2];for(int i=0;i<12;i++)for(int j=0;j<2;j++)immediate[i][j]=new Trend105.Episode();}
    if(trendEvents==null)trendEvents=new ArrayList<>();
@@ -28,8 +29,8 @@ public final class RadarStore {
  }
  public void updateGuard(long now){
   Power107.Guard g=d.upgrade.guard;g.roll(now);int n=0,consecutive=0;double pnl=0;long loss=0;
-  ArrayList<Trade> closed=new ArrayList<>();for(Trade t:d.trades){if(Power107.day(t.entryTime)==g.currentDay)n++;if(t.closed&&t.exitTime>0&&Power107.day(t.exitTime)==g.currentDay){closed.add(t);pnl+=t.realized-t.fee+t.funding;}}
-  closed.sort(Comparator.comparingLong(t->t.exitTime));for(Trade t:closed){if(t.realized-t.fee+t.funding<0){consecutive++;loss=Math.max(loss,t.exitTime);}else consecutive=0;}
+  ArrayList<Trade> closed=new ArrayList<>();for(Trade t:d.trades){if(Power107.day(t.entryTime)==g.currentDay)n++;if(t.closed&&t.exitTime>0&&Power107.day(t.exitTime)==g.currentDay){closed.add(t);pnl+=Ledger108.pnl(t);}}
+  closed.sort(Comparator.comparingLong(t->t.exitTime));for(Trade t:closed){if(Ledger108.pnl(t)<0){consecutive++;loss=Math.max(loss,t.exitTime);}else consecutive=0;}
   g.update(now,n,pnl,consecutive,loss);
  }
  public void changeMonitor(int i,boolean on){if(d.settings.monitor[i]==on)return;d.settings.monitor[i]=on;d.upgrade.monitor(i,on);d.lastBoundary[i]=0;market[i].lastClosedEval=0;market[i].preview=null;market[i].immediate=null;if(on)market[i].lastEvent=0;save();}
@@ -41,7 +42,7 @@ public final class RadarStore {
  }
  public static final class Trade implements Serializable {
   private static final long serialVersionUID=1L;
-  public long id,entryTime,exitTime,signal;public String symbol="",note="";public int dir=1,lev=2,guardCheck;public double entry,exit,margin,qty,tp=2.5,sl=2.5,fee,funding,realized;public boolean closed,alertTp,alertSl,alertWeak,alertTrail;public double peakPrice;
+  public long id,entryTime,exitTime,signal;public String source="",raw="",externalId="",marginMode="";public int pnlMode=0;public boolean costKnown=false;public double roi=Double.NaN,maxOi=Double.NaN;public String symbol="",note="";public int dir=1,lev=2,guardCheck;public double entry,exit,margin,qty,tp=2.5,sl=2.5,fee,funding,realized;public boolean closed,alertTp,alertSl,alertWeak,alertTrail;public double peakPrice;
  }
  public static final class Asset implements Serializable {
   private static final long serialVersionUID=1L;

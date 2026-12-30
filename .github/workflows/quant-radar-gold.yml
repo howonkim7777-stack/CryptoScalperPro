@@ -1,7 +1,7 @@
 name: "QUANT RADAR GOLD V1.0"
 on:
   push:
-    branches: [quant-radar-gold-v10-107-guard-alert]
+    branches: [quant-radar-gold-v10-108-ocr-guard]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,12 +21,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import subprocess
-          paths=subprocess.check_output(['git','diff','--name-only','1cc279d3dc15b62fdabb83aabe52dcc59610e8ca','HEAD'],text=True).splitlines()
+          paths=subprocess.check_output(['git','diff','--name-only','91452e3e972ce9aa64b904b2d5f1ceec08db2f05','HEAD'],text=True).splitlines()
           assert paths and all(p.startswith('radar/') or p=='.github/workflows/quant-radar-gold.yml' for p in paths),paths
           print('PASS existing source unchanged')
           PY
           mkdir -p "$RUNNER_TEMP/radar-test"
-          javac -d "$RUNNER_TEMP/radar-test" radar/app/src/main/java/com/quantradar/gold/RadarCore.java radar/app/src/main/java/com/quantradar/gold/Strategy103.java radar/app/src/main/java/com/quantradar/gold/Trend105.java radar/app/src/main/java/com/quantradar/gold/Power106.java radar/app/src/main/java/com/quantradar/gold/Power107.java radar/app/src/main/java/com/quantradar/gold/MonitorHealth.java radar/tests/RadarCoreTest.java radar/tests/MonitorHealthTest.java
+          javac -d "$RUNNER_TEMP/radar-test" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java radar/app/src/main/java/com/quantradar/gold/RadarStore.java radar/app/src/main/java/com/quantradar/gold/Ledger108.java radar/app/src/main/java/com/quantradar/gold/RadarCore.java radar/app/src/main/java/com/quantradar/gold/Strategy103.java radar/app/src/main/java/com/quantradar/gold/Trend105.java radar/app/src/main/java/com/quantradar/gold/Power106.java radar/app/src/main/java/com/quantradar/gold/Power107.java radar/app/src/main/java/com/quantradar/gold/MonitorHealth.java radar/tests/RadarCoreTest.java radar/tests/MonitorHealthTest.java
           java -cp "$RUNNER_TEMP/radar-test" com.quantradar.gold.RadarCoreTest
           java -cp "$RUNNER_TEMP/radar-test" com.quantradar.gold.MonitorHealthTest
       - name: Verify #102 migration and D strategy boundaries
@@ -37,7 +37,7 @@ jobs:
           done
           javac -d "$RUNNER_TEMP/legacy-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java "$RUNNER_TEMP/legacy-src/"*.java radar/tests/LegacyFixture103.java
           java -cp "$RUNNER_TEMP/legacy-classes" com.quantradar.gold.LegacyFixture103 "$RUNNER_TEMP/legacy.dat"
-          javac -d "$RUNNER_TEMP/new-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java radar/app/src/main/java/com/quantradar/gold/{RadarCore,RadarStore,Strategy103,Trend105,Power106,Power107}.java radar/tests/Migration103Test.java radar/tests/DReplay103Test.java
+          javac -d "$RUNNER_TEMP/new-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java radar/app/src/main/java/com/quantradar/gold/{RadarCore,RadarStore,Strategy103,Trend105,Power106,Power107,Ledger108}.java radar/tests/Migration103Test.java radar/tests/DReplay103Test.java
           java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Migration103Test "$RUNNER_TEMP/legacy.dat" "$RUNNER_TEMP/new.dat"
           java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.DReplay103Test
       - name: Verify #104 state migration and T8 / immediate D
@@ -70,6 +70,10 @@ jobs:
           java -cp "$RUNNER_TEMP/old106-classes" com.quantradar.gold.LegacyFixture106 "$RUNNER_TEMP/old106.dat"
           javac -cp "$RUNNER_TEMP/new-classes" -d "$RUNNER_TEMP/new-classes" radar/tests/Power107Test.java
           java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Power107Test "$RUNNER_TEMP/old106.dat"
+      - name: Verify QR108 ledger, alerts, OCR text and 09 KST boundary
+        run: |
+          javac -cp "$RUNNER_TEMP/new-classes" -d "$RUNNER_TEMP/new-classes" radar/tests/Ledger108Test.java
+          java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Ledger108Test
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
@@ -90,17 +94,17 @@ jobs:
           key="$RUNNER_TEMP/radar.jks"
           printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode > "$key"
           mkdir -p deliver
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out deliver/QUANT_RADAR_GOLD_V1.0_107.apk radar/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out deliver/QUANT_RADAR_GOLD_V1.0_108.apk radar/app/build/outputs/apk/debug/app-debug.apk
           rm -f "$key"
       - name: Verify package and signature
         run: |
-          apk=deliver/QUANT_RADAR_GOLD_V1.0_107.apk
+          apk=deliver/QUANT_RADAR_GOLD_V1.0_108.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/radar-signature.txt"
           grep -qi '2487f30ab1e34da24b877e6c963cc5932eb00592f397011f9853ff59b3d14dfa' "$RUNNER_TEMP/radar-signature.txt"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.quantradar.gold' versionCode='107'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.quantradar.gold' versionCode='108'"
           unzip -t "$apk" >/dev/null
       - uses: actions/upload-artifact@v4
         with:
-          name: QUANT_RADAR_GOLD_V1.0_107
-          path: deliver/QUANT_RADAR_GOLD_V1.0_107.apk
+          name: QUANT_RADAR_GOLD_V1.0_108
+          path: deliver/QUANT_RADAR_GOLD_V1.0_108.apk
           if-no-files-found: error

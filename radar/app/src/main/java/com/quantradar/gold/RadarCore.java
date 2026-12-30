@@ -202,6 +202,7 @@ public final class RadarCore {
  public static int modelMask(Eval e,int d,Settings s){int mask=0;for(int i=0;i<MODELS.length;i++){if(!Strategy103.enabled(s,i)||!Strategy103.scoreOK(e,d,i,s))continue;int f=Strategy103.family(i);if(f<0||e.strategy[d][f])mask|=1<<i;}return mask;}
  public static String models(int mask){StringBuilder b=new StringBuilder();for(int i=0;i<MODELS.length;i++)if((mask&(1<<i))!=0){if(b.length()>0)b.append("/");b.append(MODELS[i]);}return b.toString();}
  public static final class Watch implements Serializable {
+  public boolean muted108;
   private static final long serialVersionUID=1; public long start,posted,expires,lastPrep,lastConfirmAlert;public boolean near,previous;public double price;public String stage="감시";public int score,mask;public long id,bar,version,lastTime,lastDetect;public String lastStage="";public int prepScore,prepAvailable;public double prepDif=Double.NaN,prepRsi=Double.NaN,prepDistance=Double.NaN,prepAtr=Double.NaN;public String prepReason="";
   public boolean active(){return start>0;}
   public boolean prepared(long now,int minutes){return posted>0&&now-posted>=minutes*MIN;}

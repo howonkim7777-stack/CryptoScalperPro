@@ -85,7 +85,7 @@ public final class RadarService extends Service {
  }
  private boolean post(String key,String title,String body,int i){
   lastBlock="";boolean safety="fault".equals(key)||"restore".equals(key)||"exit".equals(key);Power107.Guard guard=db.d.upgrade.guard;
-  if(!safety){lastBlock=guard.block(System.currentTimeMillis(),false);if(!lastBlock.isEmpty()){guard.blocked++;db.dirty=true;return false;}}
+  if(!safety){long wall=System.currentTimeMillis();lastBlock=guard.block(wall,false);if(lastBlock.isEmpty()&&!db.d.ledger.permitted(Ledger108.channelGroup(key),wall))lastBlock="알림 통합 차단/집중모드";if(!lastBlock.isEmpty()){guard.blocked++;db.dirty=true;return false;}}
 
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return false;
   NotificationChannel ch=nm.getNotificationChannel(key);if(!nm.areNotificationsEnabled()||ch==null||ch.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
@@ -167,7 +167,7 @@ public final class RadarService extends Service {
    if(ep.phase==1&&m.preview!=null&&m.preview.time>=ep.start&&m.preview.strategy[d][1]){event107(i,d,7,"B 근접","회복 참고",ep,m.preview,"기존 회복식 충족 · 화면만",now,false,null,false);ep.end(2,now,c.rearmMinutes*MIN,"회복 참고");db.save();}
   }
  }
- private void q107(int i,int d,Eval e,long now){Settings s=db.d.settings;Power107.Config c=db.d.upgrade;int k=Power107.qTarget(s);if(k<0)return;Power107.Episode ep=c.episodes[i][d][Power107.Q];int score=e.score[d],target=Strategy103.limit(s,k);if(e.available[d]<target)return;
+ private void q107(int i,int d,Eval e,long now){Settings s=db.d.settings;Power107.Config c=db.d.upgrade;int k=Ledger108.qTarget(s,db.d.ledger);if(k<0)return;Power107.Episode ep=c.episodes[i][d][Power107.Q];int score=e.score[d],target=Strategy103.limit(s,k);if(e.available[d]<target)return;
   if(qAt[i][d]==0){qAt[i][d]=now;qOld[i][d]=score;}
   boolean momentum=score-e.score[1-d]>=s.advantage&&(finite(e.eta[d])||e.score[d]-qOld[i][d]>=s.rise);double eta=Power107.qEta(score,target,qOld[i][d],now-qAt[i][d],momentum,c);ep.eta=eta;
   if(now-qAt[i][d]>=5*MIN){qAt[i][d]=now;qOld[i][d]=score;}
@@ -233,7 +233,7 @@ public final class RadarService extends Service {
  private Watch watch(int i,int d,int k){return db.d.modelWatches[i][d][k];}
  private static int mask(List<Integer> a){int m=0;for(int k:a)m|=1<<k;return m;}
  private String policy(int i,int k,String stage,boolean priority,int score){
-  Settings s=db.d.settings;int f=Strategy103.family(k);if(k<6||f==1||f==3)return "QR107 별도 준비 레이더 · 연구 무음";if(!s.notify[i]||!s.modelAlerts[k])return "종목/모델 알림 OFF";
+  Settings s=db.d.settings;int f=Strategy103.family(k);if(k<6||f==1||f==3)return "QR107 별도 준비 레이더 · 연구 무음";if(!s.notify[i]||!s.modelAlerts[k])return "종목/모델 알림 OFF";if(!db.d.ledger.groups[Ledger108.group(k)])return "전략 소리 OFF";
   if(stage.equals("준비")&&!s.prepareAlert||stage.equals("임박")&&!s.nearAlert||stage.equals("확정")&&!s.confirmAlert)return "알림 유형 OFF";
   if(f>=0){Strategy103.Profile p=s.profiles[f];if(stage.equals("준비")&&!p.prepare||stage.equals("임박")&&!p.near||stage.equals("확정")&&!p.confirm)return "전략 알림 OFF";}
   if(!priority&& !stage.equals("확정"))return "복합 알림 필터";
@@ -243,12 +243,12 @@ public final class RadarService extends Service {
   return "";
  }
  private void begin(int i,int d,int k,Eval e,long boundary,long now){
-  Watch w=watch(i,d,k);Settings s=db.d.settings;int f=Strategy103.family(k);w.start=now;w.bar=boundary;w.expires=(boundary>0?boundary:now)+(f<0?s.valid:s.profiles[f].valid)*MIN;w.lastPrep=now;w.posted=0;w.near=false;w.stage="준비";w.price=db.market[i].price;w.score=e.score[d];w.prepScore=e.score[d];w.prepAvailable=e.available[d];w.id=++db.d.seq;w.version=s.configVersion;w.prepDif=e.dDif;w.prepRsi=e.dRsi;w.prepDistance=e.dDist;w.prepAtr=e.dAtr;StringBuilder b=new StringBuilder("공통 "+e.score[d]+"/"+e.available[d]);if(f>=0){for(Strategy103.Condition c:e.required[d][f])b.append("; ").append(c.name).append("=").append(c.value).append(" 기준 ").append(c.criterion);if(f==3)b.append("; DIF=").append(e.dRaw).append("; DEA=").append(e.dDea).append("; Hist=").append(e.dHist).append("; ATR=").append(e.dAtr).append("; EMA=").append(e.dEma).append("; 가격=").append(w.price);}
+  Watch w=watch(i,d,k);Settings s=db.d.settings;int f=Strategy103.family(k);w.muted108=!db.d.ledger.permitted(Ledger108.group(k),System.currentTimeMillis())||!db.d.upgrade.guard.block(System.currentTimeMillis(),false).isEmpty();w.start=now;w.bar=boundary;w.expires=(boundary>0?boundary:now)+(f<0?s.valid:s.profiles[f].valid)*MIN;w.lastPrep=now;w.posted=0;w.near=false;w.stage="준비";w.price=db.market[i].price;w.score=e.score[d];w.prepScore=e.score[d];w.prepAvailable=e.available[d];w.id=++db.d.seq;w.version=s.configVersion;w.prepDif=e.dDif;w.prepRsi=e.dRsi;w.prepDistance=e.dDist;w.prepAtr=e.dAtr;StringBuilder b=new StringBuilder("공통 "+e.score[d]+"/"+e.available[d]);if(f>=0){for(Strategy103.Condition c:e.required[d][f])b.append("; ").append(c.name).append("=").append(c.value).append(" 기준 ").append(c.criterion);if(f==3)b.append("; DIF=").append(e.dRaw).append("; DEA=").append(e.dDea).append("; Hist=").append(e.dHist).append("; ATR=").append(e.dAtr).append("; EMA=").append(e.dEma).append("; 가격=").append(w.price);}
   if(f==2&&s.radar.ce&&e.ce[d])b.append("; CE 조기 수렴 연구");w.prepReason=b.toString();
  }
  private void sendBatch(int i,int d,Eval e,List<Integer> items,String stage,long now,boolean priority,long end){
   if(items.isEmpty())return;Settings s=db.d.settings;int phase=stage.equals("준비")?0:stage.equals("임박")?1:2;
-  ArrayList<Integer> elig=new ArrayList<>();String[] reasons=new String[MODELS.length];for(int k:items){reasons[k]=policy(i,k,stage,Strategy103.family(k)==3||priority,e.score[d]);if(reasons[k].isEmpty())elig.add(k);}
+  ArrayList<Integer> elig=new ArrayList<>();String[] reasons=new String[MODELS.length];for(int k:items){reasons[k]=policy(i,k,stage,Strategy103.family(k)==3||priority,e.score[d]);if(reasons[k].isEmpty()&&watch(i,d,k).muted108)reasons[k]="기회 시작 시 알림 차단";if(reasons[k].isEmpty())elig.add(k);}
   lastBlock="";boolean target=!elig.isEmpty();long prior=db.d.alertTimes[i][d][phase];boolean cooldown=prior>0&&now-prior<s.cool*MIN;long group=++db.d.seq;boolean sent=false;long sentAt=0;
   if(target&&!cooldown){
    String key=phase==0?"prepare":phase==1?"near":"confirm";boolean allLead=true;
@@ -257,7 +257,7 @@ public final class RadarService extends Service {
    sent=post(channelFor(mask(elig),key),"["+models(mask(elig))+"] "+SYMBOLS[i]+" "+direction(d)+" · "+title,msg(i,d,e,mask(elig))+details+" · "+risk(e,d)+trendText(i)+" | 진입시각 예측 불가 · "+conditions(e,d,mask(elig)),i);if(sent){sentAt=db.now();db.d.alertTimes[i][d][phase]=now;}
   }
   for(int k:items){Watch w=watch(i,d,k);boolean eligible=elig.contains(k),ok=eligible&&sent;
-   if(phase==0&&ok)w.posted=sentAt;
+   if(phase==0&&ok)w.posted=sentAt;if(!db.d.ledger.permitted(Ledger108.group(k),System.currentTimeMillis()))w.muted108=true;
    String reason=eligible?(cooldown?"반복 제한":ok?"발송 API 성공":lastBlock.isEmpty()?"권한/채널/발송 실패":lastBlock):reasons[k];
    String note=phase==2?(w.prepared(now,s.minLead)?"준비시간 확보":"준비시간 부족"):phase==0?"준비조건 충족":"진행봉 수렴";
    Event ev=db.modelEvent(i,d,k,stage,w,e,note,now,eligible,ok,reason,group);if(ok)ev.notifyTime=sentAt;stampEvent(ev,i,ok?sentAt:0);
@@ -298,7 +298,7 @@ public final class RadarService extends Service {
   }
   if(!prep.isEmpty()&&!near.isEmpty()){for(int k:near){Watch w=watch(i,d,k);w.near=false;w.stage="준비";}near.clear();}sendBatch(i,d,e,prep,"준비",now,priority,0);sendBatch(i,d,e,near,"임박",now,priority,0);
  }
- private void cancel103(int i,int d,int k,Eval e,String note,long now){Watch w=watch(i,d,k);if(!w.active())return;boolean eligible=db.d.settings.monitor[i]&&k>=6&&Strategy103.family(k)!=1&&Strategy103.family(k)!=3&&w.posted>0&&db.d.settings.cancelAlert&&db.d.settings.notify[i]&&db.d.settings.modelAlerts[k]&&(k<12||db.d.settings.radar.legacySound);boolean sent=false;long prior=db.d.alertTimes[i][d][3];if(eligible&&(prior==0||now-prior>=db.d.settings.cool*MIN)){sent=post("cancel",SYMBOLS[i]+" "+direction(d)+" "+MODELS[k],note,i);if(sent)db.d.alertTimes[i][d][3]=now;}Event ev=db.modelEvent(i,d,k,note.contains("만료")?"만료":"취소",w,e,note,now,eligible,sent,eligible?(sent?"발송":"반복 제한/채널"):"연구 상태",0);stampEvent(ev,i,sent?db.now():0);w.lastStage=note;w.lastTime=now;w.reset("감시");db.save();}
+ private void cancel103(int i,int d,int k,Eval e,String note,long now){Watch w=watch(i,d,k);if(!w.active())return;boolean eligible=db.d.settings.monitor[i]&&k>=6&&Strategy103.family(k)!=1&&Strategy103.family(k)!=3&&w.posted>0&&db.d.settings.cancelAlert&&db.d.settings.notify[i]&&db.d.settings.modelAlerts[k]&&!w.muted108&&db.d.ledger.permitted(Ledger108.group(k),System.currentTimeMillis())&&(k<12||db.d.settings.radar.legacySound);boolean sent=false;long prior=db.d.alertTimes[i][d][3];if(eligible&&(prior==0||now-prior>=db.d.settings.cool*MIN)){sent=post("cancel",SYMBOLS[i]+" "+direction(d)+" "+MODELS[k],note,i);if(sent)db.d.alertTimes[i][d][3]=now;}Event ev=db.modelEvent(i,d,k,note.contains("만료")?"만료":"취소",w,e,note,now,eligible,sent,eligible?(sent?"발송":"반복 제한/채널"):"연구 상태",0);stampEvent(ev,i,sent?db.now():0);w.lastStage=note;w.lastTime=now;w.reset("감시");db.save();}
  private void confirm103(int i,int d,Eval e,int mask,long end,long now){ArrayList<Integer>a=new ArrayList<>();for(int k=0;k<MODELS.length;k++)if((mask&(1<<k))!=0)a.add(k);sendBatch(i,d,e,a,"확정",now,true,end);}
  private void exits(int i,Market m,Eval e){Settings s=db.d.settings;if(!s.exitAlert||!s.notify[i])return;for(Trade t:db.d.trades)if(!t.closed&&t.symbol.equals(m.sym)&&t.entry>0){double roe=100*t.dir*(m.price/t.entry-1)*t.lev;int d=t.dir>0?0:1;String why="";if(t.peakPrice<=0)t.peakPrice=t.entry;if(t.dir>0)t.peakPrice=Math.max(t.peakPrice,m.price);else t.peakPrice=Math.min(t.peakPrice,m.price);Frame f=m.frame(5).closedFrame();double atr=f.now(f.atr);if(roe>=t.tp&&!t.alertTp){t.alertTp=true;why="목표 ROE";}else if(roe<=-t.sl&&!t.alertSl){t.alertSl=true;why="손절 검토";}else if(s.exitTrail&&!t.alertTrail&&finite(atr)&&atr>0&&t.dir*(t.peakPrice-t.entry)>0&&t.dir*(t.peakPrice-m.price)>=s.trailAtr*atr){t.alertTrail=true;why="ATR 트레일링 검토";}else if(!t.alertWeak&&((s.exitMacd&&e.value[1-d][5]==1)||(s.exitRsi&&e.value[1-d][9]==1)||(s.exitDi&&e.value[1-d][12]==1)||(s.exitEma&&e.distance[d]<0)||(s.exitVolume&&e.actual[d][14]<0.5))){t.alertWeak=true;why="지표 약화";}if(!why.isEmpty()){post("exit",m.sym+" "+why,"추정 ROE "+fmt(roe)+"% · 실제 주문 없음",i);db.save();}}}
  private JSONArray array(String path)throws Exception {return new JSONArray(get(path));}
