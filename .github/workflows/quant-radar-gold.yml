@@ -72,8 +72,14 @@ jobs:
           java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Power107Test "$RUNNER_TEMP/old106.dat"
       - name: Verify QR108 ledger, alerts, OCR text and 09 KST boundary
         run: |
+          mkdir -p "$RUNNER_TEMP/old107" "$RUNNER_TEMP/old107-classes"
+          for f in RadarCore RadarStore Strategy103 Trend105 Power106 Power107; do
+            git show 91452e3e972ce9aa64b904b2d5f1ceec08db2f05:radar/app/src/main/java/com/quantradar/gold/$f.java > "$RUNNER_TEMP/old107/$f.java"
+          done
+          javac -d "$RUNNER_TEMP/old107-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java "$RUNNER_TEMP/old107/"*.java radar/tests/LegacyFixture108.java
+          java -cp "$RUNNER_TEMP/old107-classes" com.quantradar.gold.LegacyFixture108 "$RUNNER_TEMP/old107.dat"
           javac -cp "$RUNNER_TEMP/new-classes" -d "$RUNNER_TEMP/new-classes" radar/tests/Ledger108Test.java
-          java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Ledger108Test
+          java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Ledger108Test "$RUNNER_TEMP/old107.dat"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
