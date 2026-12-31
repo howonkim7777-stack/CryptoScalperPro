@@ -1,7 +1,7 @@
 name: "QUANT RADAR GOLD V1.0"
 on:
   push:
-    branches: [quant-radar-gold-v10-109-ocr-assets]
+    branches: [quant-radar-gold-v10-110-chart-ui]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import subprocess
-          paths=subprocess.check_output(['git','diff','--name-only','59e78fdaa9355527e128dba25290b1dc580ca225','HEAD'],text=True).splitlines()
+          paths=subprocess.check_output(['git','diff','--name-only','1bc0ce36bd809f320a745a619d202762bdf273a3','HEAD'],text=True).splitlines()
           assert paths and all(p.startswith('radar/') or p=='.github/workflows/quant-radar-gold.yml' for p in paths),paths
           print('PASS existing source unchanged')
           PY
@@ -90,6 +90,18 @@ jobs:
           java -cp "$RUNNER_TEMP/old108-classes" com.quantradar.gold.LegacyFixture109 "$RUNNER_TEMP/old108.dat"
           javac -cp "$RUNNER_TEMP/new-classes" -d "$RUNNER_TEMP/new-classes" radar/tests/Assets109Test.java
           java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Assets109Test "$RUNNER_TEMP/old108.dat"
+      - name: Verify QR110 read-only daily reports and #109 serialized data
+        run: |
+          mkdir -p "$RUNNER_TEMP/old109" "$RUNNER_TEMP/old109-classes"
+          for f in RadarCore RadarStore Strategy103 Trend105 Power106 Power107 Ledger108 Assets109 Ocr109; do
+            git show 1bc0ce36bd809f320a745a619d202762bdf273a3:radar/app/src/main/java/com/quantradar/gold/$f.java > "$RUNNER_TEMP/old109/$f.java"
+            cmp "$RUNNER_TEMP/old109/$f.java" "radar/app/src/main/java/com/quantradar/gold/$f.java"
+          done
+          git diff --exit-code 1bc0ce36bd809f320a745a619d202762bdf273a3 HEAD -- radar/app/src/main/java/com/quantradar/gold/RadarService.java radar/app/src/main/java/com/quantradar/gold/Import108.java radar/app/src/main/java/com/quantradar/gold/Backup103.java
+          javac -d "$RUNNER_TEMP/old109-classes" radar/tests/stubs/android/content/Context.java radar/tests/stubs/android/util/AtomicFile.java "$RUNNER_TEMP/old109/"*.java radar/tests/LegacyFixture110.java
+          java -cp "$RUNNER_TEMP/old109-classes" com.quantradar.gold.LegacyFixture110 "$RUNNER_TEMP/old109.dat"
+          javac -cp "$RUNNER_TEMP/new-classes" -d "$RUNNER_TEMP/new-classes" radar/app/src/main/java/com/quantradar/gold/Review110.java radar/tests/Review110Test.java
+          java -cp "$RUNNER_TEMP/new-classes" com.quantradar.gold.Review110Test "$RUNNER_TEMP/old109.dat"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
@@ -110,17 +122,17 @@ jobs:
           key="$RUNNER_TEMP/radar.jks"
           printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode > "$key"
           mkdir -p deliver
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out deliver/QUANT_RADAR_GOLD_V1.0_109.apk radar/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASSWORD --key-pass env:SIGNING_KEY_PASSWORD --out deliver/QUANT_RADAR_GOLD_V1.0_110.apk radar/app/build/outputs/apk/debug/app-debug.apk
           rm -f "$key"
       - name: Verify package and signature
         run: |
-          apk=deliver/QUANT_RADAR_GOLD_V1.0_109.apk
+          apk=deliver/QUANT_RADAR_GOLD_V1.0_110.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/radar-signature.txt"
           grep -qi '2487f30ab1e34da24b877e6c963cc5932eb00592f397011f9853ff59b3d14dfa' "$RUNNER_TEMP/radar-signature.txt"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.quantradar.gold' versionCode='109'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep "package: name='com.quantradar.gold' versionCode='110'"
           unzip -t "$apk" >/dev/null
       - uses: actions/upload-artifact@v4
         with:
-          name: QUANT_RADAR_GOLD_V1.0_109
-          path: deliver/QUANT_RADAR_GOLD_V1.0_109.apk
+          name: QUANT_RADAR_GOLD_V1.0_110
+          path: deliver/QUANT_RADAR_GOLD_V1.0_110.apk
           if-no-files-found: error
