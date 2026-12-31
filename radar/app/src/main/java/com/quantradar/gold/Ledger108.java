@@ -19,6 +19,7 @@ public final class Ledger108 {
   public boolean[] groups={true,true,true,true,true,true,true,true};
   public long focusUntil=0,focusStart=0;
   public boolean qOpen=false,macdOpen=false,subOpen=false;
+  public boolean ratios109=false; public double lossPct109=10,marginPct109=50,base109=Double.NaN,legacyLoss109=0,legacyMargin109=0; public long baseDay109=Long.MIN_VALUE,legacyDay109=Long.MIN_VALUE,ratioSetDay109=Long.MIN_VALUE;
   public ArrayList<Balance> balances=new ArrayList<>();
   public ArrayList<Cash> cash=new ArrayList<>();
   public ArrayList<String> audit=new ArrayList<>();
