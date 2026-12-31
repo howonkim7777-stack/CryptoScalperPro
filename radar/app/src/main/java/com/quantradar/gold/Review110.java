@@ -6,11 +6,11 @@ import static com.quantradar.gold.RadarStore.*;
 /** Read-only reporting: never changes trading, account or protection state. */
 final class Review110 {
  static final long DAY=86400000L;
- static final class Pt {final long t;final double value;final String kind;final boolean actual;Pt(long t,double v,String k,boolean a){this.t=t;value=v;kind=k;actual=a;}}
+ static final class Pt {final long t;final double value;final String kind;final boolean actual,cash;Pt(long t,double v,String k,boolean a,boolean cash){this.t=t;value=v;kind=k;actual=a;this.cash=cash;}}
  static List<Pt> timeline(Data d,long now){
   TreeMap<Long,Assets109.Point> a=Assets109.anchors(d);TreeMap<Long,Double> changes=Assets109.changes(d);
-  TreeSet<Long> times=new TreeSet<>(a.keySet());times.addAll(changes.keySet());ArrayList<Pt> out=new ArrayList<>();double v=Double.NaN;String kind="";
-  for(long t:times){if(t>now)break;Assets109.Point p=a.get(t);if(p!=null){v=p.amount;kind=p.source;}else if(finite(v))v+=changes.get(t);if(finite(v))out.add(new Pt(t,v,kind,p!=null));}return out;
+  HashSet<Long> cashTimes=new HashSet<>();for(Ledger108.Cash c:d.ledger.cash)if(c.valid())cashTimes.add(c.time);TreeSet<Long> times=new TreeSet<>(a.keySet());times.addAll(changes.keySet());ArrayList<Pt> out=new ArrayList<>();double v=Double.NaN;String kind="";
+  for(long t:times){if(t>now)break;Assets109.Point p=a.get(t);if(p!=null){v=p.amount;kind=p.source;}else if(finite(v))v+=changes.get(t);if(finite(v))out.add(new Pt(t,v,kind,p!=null,cashTimes.contains(t)));}return out;
  }
  static boolean compatible(Pt a,Pt b){return a!=null&&b!=null&&(a.kind.equals(b.kind)||a.kind.equals("기존 잔고")||b.kind.equals("기존 잔고"));}
  static final class Day {long start;Pt open,end;double cash=0,pnl=Double.NaN,rate=Double.NaN;boolean live,initial,conflict;}
@@ -48,6 +48,7 @@ final class Review110 {
   for(Map.Entry<String,Episode> en:episodes.entrySet()){Episode ep=en.getValue();if(!ep.prep)continue;Stats s=out.get(en.getKey().split("\u001f",2)[0]);boolean resolved=ep.confirm||ep.cancel||ep.expire;if(resolved)s.resolved++;else s.pending++;if(ep.confirm)s.linked++;if(ep.sent&&resolved){s.sentResolved++;if(ep.confirm)s.sentLinked++;}}
   return out;
  }
+ static double drawdown(List<Pt> ps,boolean actualOnly){double peak=Double.NaN,max=0;int n=0;boolean comparable=false;String kind=null;for(Pt p:ps){if(actualOnly&&!p.actual)continue;if(kind==null||!kind.equals(p.kind)){peak=Double.NaN;n=0;kind=p.kind;}if(!finite(peak)||p.value>peak)peak=p.value;if(peak>0){max=Math.max(max,100*(peak-p.value)/peak);n++;if(n>=2)comparable=true;}}return comparable?max:Double.NaN;}
  static double rate(double a,double b){return b>0?100*a/b:Double.NaN;}
  static double candle(Bar b){return b.o>0?100*(b.c/b.o-1):Double.NaN;}
  static double range(Bar b){return b.o>0?100*(b.h-b.l)/b.o:Double.NaN;}
