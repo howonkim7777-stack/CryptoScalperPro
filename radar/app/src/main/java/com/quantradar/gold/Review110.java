@@ -32,7 +32,7 @@ final class Review110 {
    if(compatible(r.open,r.end)&&!r.conflict){r.pnl=r.end.value-r.open.value-r.cash;if(r.open.value>0)r.rate=100*r.pnl/r.open.value;}out.add(r);
   }return out;
  }
- static final class Stats {int prep,near,confirm,cancel,expire,pending,linked,resolved,sentPrep,sentResolved,sentLinked,det5,send5,detCfg,sendCfg,sentConf,legacy,reactions;double reaction;long seconds;int leadCount;final Set<Long> groups=new HashSet<>();}
+ static final class Stats {int prep,near,confirm,cancel,expire,pending,linked,resolved,sentPrep,sentResolved,sentLinked,det5,send5,detCfg,sendCfg,sentConf,legacy,reactions,immediate,unsent,shortLead,normalLead,longLead,missingLead;double reaction;long seconds;int leadCount;final Set<Long> groups=new HashSet<>();final ArrayList<Long> leads=new ArrayList<>();final Map<String,Integer> reasons=new TreeMap<>(),symbols=new TreeMap<>();final int[] hours=new int[24],reactionN=new int[7];final double[] reactionSum=new double[7];double median(){if(leads.isEmpty())return Double.NaN;Collections.sort(leads);int n=leads.size();return n%2==1?leads.get(n/2):(leads.get(n/2-1)+leads.get(n/2))/2.0;}}
  static final class Episode {boolean prep,confirm,cancel,expire,sent;}
  static boolean confirmation(String s){return Arrays.asList("확정","조건 충족","충족","교차 확인","회복 참고","즉시").contains(s);}
  static Map<String,Stats> signals(List<Event> events){
@@ -41,8 +41,8 @@ final class Review110 {
    Stats s=out.computeIfAbsent(model,k->new Stats());if(e.legacy||e.modelVersion<=0){s.legacy++;continue;}
    boolean prep=e.stage.startsWith("준비"),confirm=confirmation(e.stage),cancel=e.stage.equals("취소"),expire=e.stage.equals("만료");
    if(prep)s.prep++;if(e.stage.contains("임박"))s.near++;if(cancel)s.cancel++;if(expire)s.expire++;
-   if(e.alertSent){s.groups.add(e.group>0?e.group:e.id);if(prep)s.sentPrep++;}
-   if(confirm){s.confirm++;if(e.detectLead>=300)s.det5++;if(e.minLeadSeconds>0&&e.detectLead>=e.minLeadSeconds)s.detCfg++;if(e.alertSent)s.sentConf++;if(e.lead>=300)s.send5++;if(e.minLeadSeconds>0&&e.lead>=e.minLeadSeconds)s.sendCfg++;if(e.detectLead>=0){s.seconds+=e.detectLead;s.leadCount++;}if((e.reactionMask&4)!=0&&e.reaction!=null&&e.reaction.length>2){s.reaction+=e.reaction[2];s.reactions++;}}
+   if(e.alertSent){long g=e.group>0?e.group:e.id;if(s.groups.add(g)){s.symbols.merge(e.symbol,1,Integer::sum);s.hours[(int)Math.floorMod((e.time+9*3600000L)/3600000L,24)]++;}if(prep)s.sentPrep++;}else{s.unsent++;String reason=e.alertReason==null||e.alertReason.isEmpty()?"미기록":e.alertReason;s.reasons.merge(reason,1,Integer::sum);}if(e.stage.equals("즉시"))s.immediate++;
+   if(confirm){s.confirm++;if(e.detectLead>=300)s.det5++;if(e.minLeadSeconds>0&&e.detectLead>=e.minLeadSeconds)s.detCfg++;if(e.alertSent)s.sentConf++;if(e.lead>=300)s.send5++;if(e.minLeadSeconds>0&&e.lead>=e.minLeadSeconds)s.sendCfg++;if(e.detectLead>=0){s.seconds+=e.detectLead;s.leadCount++;s.leads.add(e.detectLead);if(e.detectLead<300)s.shortLead++;else if(e.detectLead<=900)s.normalLead++;else s.longLead++;}if(e.detectLead<0)s.missingLead++;if(e.reaction!=null)for(int k=0;k<Math.min(7,e.reaction.length);k++)if((e.reactionMask&(1<<k))!=0){s.reactionN[k]++;s.reactionSum[k]+=e.reaction[k];}if((e.reactionMask&4)!=0&&e.reaction!=null&&e.reaction.length>2){s.reaction+=e.reaction[2];s.reactions++;}}
    if(e.prepId>0){String key=model+"\u001f"+e.symbol+"\u001f"+e.dir+"\u001f"+e.modelVersion+"\u001f"+e.prepId;Episode ep=episodes.computeIfAbsent(key,k->new Episode());ep.prep|=prep;ep.sent|=prep&&e.alertSent;ep.confirm|=confirm;ep.cancel|=cancel;ep.expire|=expire;}
   }}
   for(Map.Entry<String,Episode> en:episodes.entrySet()){Episode ep=en.getValue();if(!ep.prep)continue;Stats s=out.get(en.getKey().split("\u001f",2)[0]);boolean resolved=ep.confirm||ep.cancel||ep.expire;if(resolved)s.resolved++;else s.pending++;if(ep.confirm)s.linked++;if(ep.sent&&resolved){s.sentResolved++;if(ep.confirm)s.sentLinked++;}}
