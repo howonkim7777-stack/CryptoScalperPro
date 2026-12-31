@@ -47,3 +47,5 @@ java -cp "$temp/quiet" com.quantlab.paper.MarketHubTest
 
 javac -d "$temp/quiet" "$gen/app/src/main/java/com/quantlab/paper/PerformanceStats.java" ql/PerformanceStatsTest.java
 java -cp "$temp/quiet" com.quantlab.paper.PerformanceStatsTest
+javac -d "$temp/sbtest" "$sb/Lab103Risk.java" "$sb/Lab103Signal.java" "$sb/L2Signal.java" ql/QL103Test.java
+java -cp "$temp/sbtest" com.quantlab.sb.QL103Test

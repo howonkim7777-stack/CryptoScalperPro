@@ -1,4 +1,4 @@
-name: QUANT TRADING LAB #102
+name: QUANT TRADING LAB #103
 on:
   push:
     branches: [quant-trading-lab-v10]
@@ -40,13 +40,13 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           mkdir -p deliver
-          bash ql/sign.sh generated/app/build/outputs/apk/debug/app-debug.apk deliver/QUANT_TRADING_LAB_V1.0_102.apk
-          grep -q "package: name='com.quantlab.tradinglab.paper' versionCode='102'" deliver/*.badging.txt
+          bash ql/sign.sh generated/app/build/outputs/apk/debug/app-debug.apk deliver/QUANT_TRADING_LAB_V1.0_103.apk
+          grep -q "package: name='com.quantlab.tradinglab.paper' versionCode='103'" deliver/*.badging.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree deliver/*.apk AndroidManifest.xml > deliver/manifest.txt
           cp source-parity.txt regression.txt deliver/
       - uses: actions/upload-artifact@v4
         with:
-          name: QUANT_TRADING_LAB_V1.0_102
+          name: QUANT_TRADING_LAB_V1.0_103
           path: deliver
       - uses: actions/upload-artifact@v4
         if: failure()

@@ -101,6 +101,8 @@ for m, p, classes in [('sp','com.quantlab.sp',['Ema2099']),('sb','com.quantlab.s
         after=(dst/'java'/p.replace('.','/')/f).read_text()
         assert before.replace(orig,p)==after,(m,f)
         print('UNCHANGED STRATEGY/STATE',m,f)
+from upgrade103 import apply as apply103
+apply103(dst)
 (out/'build.gradle').write_text("plugins { id 'com.android.application' version '8.7.3' apply false }\n")
 (out/'settings.gradle').write_text((root/'sp/settings.gradle').read_text().replace('CryptoScalperPro','QuantTradingLab'))
 (out/'gradle.properties').write_text((root/'sp/gradle.properties').read_text())
@@ -108,7 +110,7 @@ for m, p, classes in [('sp','com.quantlab.sp',['Ema2099']),('sb','com.quantlab.s
 android {
  namespace 'com.quantlab.paper'
  compileSdk 35
- defaultConfig { applicationId 'com.quantlab.tradinglab.paper'; minSdk 26; targetSdk 35; versionCode 102; versionName '1.0.102' }
+ defaultConfig { applicationId 'com.quantlab.tradinglab.paper'; minSdk 26; targetSdk 35; versionCode 103; versionName '1.0.103' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 """)
